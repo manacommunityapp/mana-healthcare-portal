@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { getPortalAccessRule } from '@manacommunityapp/auth-sdk';
+import { getPortalAccessRule, hasAnyRole } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
 import { createAuthApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
 import { AppShell, Badge, Button, Card, CardContent, Input, PageHeader, Spinner, StatCard } from '@manacommunityapp/ui-kit';
@@ -7,6 +7,7 @@ import { api } from './lib/api';
 import DiagnosticsPage from './DiagnosticsPage';
 import NoShowsPage from './NoShowsPage';
 import CredentialsPage from './CredentialsPage';
+import FollowupsPage from './FollowupsPage';
 import './index.css';
 
 const portalName = 'Mana Healthcare Portal';
@@ -19,6 +20,7 @@ const navGroups = [{ id: 'workspace', title: 'Workspace', items: [
   { id: 'diagnostics', label: 'Diagnostics and capacity', href: '/diagnostics' },
   { id: 'no-shows', label: 'Appointment no-shows', href: '/no-shows' },
   { id: 'credentials', label: 'Provider credentials', href: '/credentials' },
+  { id: 'followups', label: 'Prescription follow-ups', href: '/followups' },
 ] }];
 type Session = { status: 'loading' } | { status: 'signed-out' } | { status: 'ready'; user: StoredUser } | { status: 'error'; message: string };
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : 'Something went wrong. Please try again.'; }
@@ -28,6 +30,8 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
   const diagnosticsRoute = path === '/diagnostics';
   const noShowsRoute = path === '/no-shows';
   const credentialsRoute = path === '/credentials';
+  const followupsRoute = path === '/followups';
+  const canManageFollowups = Boolean(user.communityId) && hasAnyRole(user.role, user.roles, ['SUPER_ADMIN', 'ADMIN', 'SOCIETY_ADMIN', 'COMMUNITY_ADMIN']);
   return (
     <PortalAccessProvider
       portal={portalId}
@@ -39,11 +43,11 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
       <AppShell
         brand={<span className="font-bold text-emerald-700">Mana</span>}
         portalName={portalName}
-        activeItemId={diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : 'overview'}
+        activeItemId={diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : 'overview'}
         navGroups={navGroups}
         headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
       >
-        {diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : <>
+        {diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
