@@ -53,11 +53,12 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
             <StatCard label="Workspace" value={workspaceLabel} />
             <StatCard label="Authentication" value="Verified session" />
-            <StatCard label="Feature APIs" value="Diagnostics enabled" />
+            <StatCard label="Community" value={user.communityName || (user.communityId ? `Community #${user.communityId}` : 'Not selected')} />
           </div>
           <Card className="mt-6"><CardContent className="space-y-2 p-6">
-            <h2 className="font-semibold">Portal foundation</h2>
-            <p className="text-sm text-slate-600">Hospital, doctor, appointment and department administration remain pending API and permission mapping.</p>
+            <h2 className="font-semibold">Healthcare workspace</h2>
+            <p className="text-sm text-slate-600">Review diagnostics capacity, appointment no-shows and provider credentials. Prescription follow-ups require an authorized community office account.</p>
+            <nav aria-label="Healthcare shortcuts" className="grid gap-3 pt-3 sm:grid-cols-2">{navGroups.flatMap((group) => group.items).filter((item) => item.id !== 'overview' && (item.id !== 'followups' || canManageFollowups)).map((item) => <a key={item.id} href={item.href} className="rounded-lg border border-slate-200 p-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50">{item.label}</a>)}</nav>
           </CardContent></Card>
         </>}
       </AppShell>
