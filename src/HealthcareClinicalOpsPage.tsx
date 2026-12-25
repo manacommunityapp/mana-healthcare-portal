@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useState } from 'react';
+import { createPortalModulesApi, type PortalRecord } from '@manacommunityapp/api-sdk';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, NotificationBanner, PageHeader, Spinner, StatCard } from '@manacommunityapp/ui-kit';
+import { api } from './lib/api';
+
+const ext = createPortalModulesApi(api);
+type HealthOpsTab = 'appointments' | 'doctors' | 'referrals-consents' | 'healthguard';
+
+function textOf(row: PortalRecord, ...keys: string[]): string {
+  for (const key of keys) {
+    const v = row[key];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return String(v);
+  }
+  return '-';
+}
+
+export default function HealthcareClinicalOpsPage() {
+  const [tab, setTab] = useState<HealthOpsTab>('appointments');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ variant: 'success' | 'error'; text: string } | null>(null);
+
+  const [appointments, setAppointments] = useState<PortalRecord[]>([]);
+  const [doctors, setDoctors] = useState<PortalRecord[]>([]);
+  const [referrals, setReferrals] = useState<PortalRecord[]>([]);
+  const [consents, setConsents] = useState<PortalRecord[]>([]);
+  const [incidents, setIncidents] = useState<PortalRecord[]>([]);
+  const [ambulances, setAmbulances] = useState<PortalRecord[]>([]);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await Promise.allSettled([
+        ext.listDoctorAppointments(),
+        ext.listAdminDoctors(),
+        ext.listHealthcareReferrals(),
+        ext.listCaregiverConsents(),
+        ext.listHealthGuardAdminIncidents(),
+        ext.listHealthGuardAmbulances(),
+      ]);
+      if (res[0].status === 'fulfilled') setAppointments(res[0].value);
+      if (res[1].status === 'fulfilled') setDoctors(res[1].value);
+      if (res[2].status === 'fulfilled') setReferrals(res[2].value);
+      if (res[3].status === 'fulfilled') setConsents(res[3].value);
+      if (res[4].status === 'fulfilled') setIncidents(res[4].value);
+      if (res[5].status === 'fulfilled') setAmbulances(res[5].value);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadAll(); }, [loadAll]);
+
+  async function runAction(msg: string, fn: () => Promise<unknown>) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await fn();
+      setNotice({ variant: 'success', text: msg });
+      await loadAll();
+    } catch (err) {
+      setNotice({ variant: 'error', text: err instanceof Error ? err.message : 'Request failed' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Clinical Queue, Doctor Verification, Referrals & HealthGuard"
+        description="Manage live patient appointments, verify medical practitioners, process specialist referrals & caregiver consents, and dispatch ambulances."
+      />
+
+      {notice && <NotificationBanner variant={notice.variant} onDismiss={() => setNotice(null)}>{notice.text}</NotificationBanner>}
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <StatCard label="Doctor Queue" value={appointments.length} />
+        <StatCard label="Clinicians" value={doctors.length} />
+        <StatCard label="Active Referrals" value={referrals.length} helper={`Consents: ${consents.length}`} />
+        <StatCard label="HealthGuard Incidents" value={incidents.length} helper={`Ambulances: ${ambulances.length}`} />
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ['appointments', 'Appointments Queue'],
+            ['doctors', 'Doctor Verification'],
+            ['referrals-consents', 'Referrals & Consents'],
+            ['healthguard', 'HealthGuard Dispatch'],
+          ] as Array<[HealthOpsTab, string]>
+        ).map(([id, label]) => (
+          <Button key={id} variant={tab === id ? 'primary' : 'outline'} size="sm" onClick={() => setTab(id)}>{label}</Button>
+        ))}
+      </div>
+
+      {loading ? <div className="grid min-h-40 place-items-center"><Spinner label="Loading clinical operations" /></div> : null}
+
+      {!loading && tab === 'appointments' && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {appointments.length === 0 ? <EmptyState title="No doctor queue items" description="Scheduled resident consultations appear here." /> : appointments.map((apt, idx) => (
+            <Card key={String(apt.uuid ?? apt.id ?? idx)}><CardContent className="flex items-center justify-between p-4 text-sm">
+              <div><p className="font-semibold">{textOf(apt, 'patientName', 'residentName')}</p><p className="text-xs text-slate-500">{textOf(apt, 'scheduledAt', 'slot')} · {textOf(apt, 'status')}</p></div>
+              {apt.uuid ? (
+                <Button size="sm" disabled={busy} onClick={() => void runAction('Appointment marked completed.', () => ext.updateDoctorAppointmentStatus(String(apt.uuid), { status: 'COMPLETED' }))}>Complete</Button>
+              ) : null}
+            </CardContent></Card>
+          ))}
+        </div>
+      )}
+
+      {!loading && tab === 'doctors' && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {doctors.length === 0 ? <EmptyState title="No doctors in directory" description="Registered physicians awaiting credential checks appear here." /> : doctors.map((doc, idx) => (
+            <Card key={String(doc.id ?? idx)}><CardContent className="flex items-center justify-between p-4 text-sm">
+              <div><p className="font-semibold">{textOf(doc, 'name', 'fullName')}</p><p className="text-xs text-slate-500">{textOf(doc, 'specialization')} · Verified: {String(doc.verified ?? false)}</p></div>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void runAction('Doctor verification updated.', () => ext.verifyAdminDoctor(String(doc.id ?? idx), !Boolean(doc.verified)))}>
+                {doc.verified ? 'Revoke' : 'Verify'}
+              </Button>
+            </CardContent></Card>
+          ))}
+        </div>
+      )}
+
+      {!loading && tab === 'referrals-consents' && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>Specialist Referrals</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {referrals.length === 0 ? <EmptyState title="No referrals" description="Cross-clinic referrals appear here." /> : referrals.map((ref, idx) => (
+                <div key={String(ref.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                  <div><p className="font-semibold">{textOf(ref, 'patientName', 'specialty')}</p><p className="text-xs text-slate-500">{textOf(ref, 'status')}</p></div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id ?? idx)))}>Accept</Button>
+                    <Button size="sm" disabled={busy} onClick={() => void runAction('Referral completed.', () => ext.completeHealthcareReferral(String(ref.id ?? idx)))}>Complete</Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Caregiver Access Consents</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {consents.length === 0 ? <EmptyState title="No caregiver consents" description="Family health delegation permissions appear here." /> : consents.map((c, idx) => (
+                <div key={String(c.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                  <span>{textOf(c, 'caregiverName', 'patientName')}</span>
+                  <Badge variant="success">{textOf(c, 'status', 'scope')}</Badge>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {!loading && tab === 'healthguard' && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>HealthGuard Emergency Incidents</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {incidents.length === 0 ? <EmptyState title="No active medical incidents" description="Resident panic/medical escalations appear here." /> : incidents.map((inc, idx) => (
+                <div key={String(inc.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                  <span>{textOf(inc, 'residentName', 'type')}</span>
+                  <Badge variant="danger">{textOf(inc, 'status')}</Badge>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Ambulance Dispatches</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {ambulances.length === 0 ? <EmptyState title="No ambulance requests" description="Active emergency ambulance dispatches appear here." /> : ambulances.map((a, idx) => (
+                <div key={String(a.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                  <span>{textOf(a, 'pickupLocation', 'patientName')}</span>
+                  <Badge>{textOf(a, 'status')}</Badge>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

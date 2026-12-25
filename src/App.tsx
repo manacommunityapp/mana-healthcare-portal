@@ -9,6 +9,7 @@ import NoShowsPage from './NoShowsPage';
 import CredentialsPage from './CredentialsPage';
 import FollowupsPage from './FollowupsPage';
 import WorkforcePage from './WorkforcePage';
+import HealthcareClinicalOpsPage from './HealthcareClinicalOpsPage';
 import './index.css';
 
 const portalName = 'Mana Healthcare Portal';
@@ -19,6 +20,7 @@ const accessRule = getPortalAccessRule(portalId);
 const navGroups = [{ id: 'workspace', title: 'Workspace', items: [
   { id: 'overview', label: 'Overview', href: '/' },
   { id: 'diagnostics', label: 'Diagnostics and capacity', href: '/diagnostics' },
+  { id: 'clinical-ops', label: 'Queue, Referrals & Dispatch', href: '/clinical-ops' },
   { id: 'no-shows', label: 'Appointment no-shows', href: '/no-shows' },
   { id: 'credentials', label: 'Provider credentials', href: '/credentials' },
   { id: 'followups', label: 'Prescription follow-ups', href: '/followups' },
@@ -30,6 +32,7 @@ function errorMessage(error: unknown): string { return error instanceof Error ? 
 function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): void; busy: boolean }) {
   const path = window.location.pathname;
   const diagnosticsRoute = path === '/diagnostics';
+  const clinicalOpsRoute = path === '/clinical-ops';
   const noShowsRoute = path === '/no-shows';
   const credentialsRoute = path === '/credentials';
   const followupsRoute = path === '/followups';
@@ -46,11 +49,11 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
       <AppShell
         brand={<span className="font-bold text-emerald-700">Mana</span>}
         portalName={portalName}
-        activeItemId={diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : workforceRoute ? 'workforce' : 'overview'}
+        activeItemId={clinicalOpsRoute ? 'clinical-ops' : diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : workforceRoute ? 'workforce' : 'overview'}
         navGroups={navGroups}
         headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
       >
-        {workforceRoute ? <WorkforcePage /> : diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
+        {workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage /> : diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
