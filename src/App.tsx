@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { getPortalAccessRule, hasAnyRole } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
-import { createAuthApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
-import { AppShell, Badge, Button, Card, CardContent, Input, NotificationBanner, PageHeader, Spinner, StatCard } from '@manacommunityapp/ui-kit';
+import { createAnalyticsHubApi, createAuthApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
+import { AppShell, Badge, Button, Card, CardContent, Input, NotificationBanner, PageHeader, PortalAnalyticsHubView, Spinner, StatCard } from '@manacommunityapp/ui-kit';
 import { api } from './lib/api';
 import DiagnosticsPage from './DiagnosticsPage';
 import NoShowsPage from './NoShowsPage';
@@ -16,6 +16,7 @@ const portalName = 'Mana Healthcare Portal';
 const portalId = 'healthcare' as const;
 const workspaceLabel = 'healthcare workspace';
 const auth = createAuthApi(api);
+const analyticsApi = createAnalyticsHubApi(api);
 const accessRule = getPortalAccessRule(portalId);
 const navGroups = [{ id: 'workspace', title: 'Workspace', items: [
   { id: 'overview', label: 'Overview', href: '/' },
@@ -24,13 +25,15 @@ const navGroups = [{ id: 'workspace', title: 'Workspace', items: [
   { id: 'no-shows', label: 'Appointment no-shows', href: '/no-shows' },
   { id: 'credentials', label: 'Provider credentials', href: '/credentials' },
   { id: 'followups', label: 'Prescription follow-ups', href: '/followups' },
+  { id: 'analytics', label: 'Analytics Hub', href: '/analytics' },
   { id: 'workforce', label: 'Staff & Workforce', href: '/workforce' },
 ] }];
 type Session = { status: 'loading' } | { status: 'signed-out' } | { status: 'ready'; user: StoredUser } | { status: 'error'; message: string };
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : 'Something went wrong. Please try again.'; }
 
 function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): void; busy: boolean }) {
-  const path = window.location.pathname;
+  const [path, setPath] = useState(() => window.location.pathname);
+  const analyticsRoute = path === '/analytics' || path.startsWith('/analytics/');
   const diagnosticsRoute = path === '/diagnostics';
   const clinicalOpsRoute = path === '/clinical-ops';
   const noShowsRoute = path === '/no-shows';
@@ -49,11 +52,11 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
       <AppShell
         brand={<span className="font-bold text-emerald-700">Mana</span>}
         portalName={portalName}
-        activeItemId={clinicalOpsRoute ? 'clinical-ops' : diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : workforceRoute ? 'workforce' : 'overview'}
+        activeItemId={analyticsRoute ? 'analytics' : clinicalOpsRoute ? 'clinical-ops' : diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : workforceRoute ? 'workforce' : 'overview'}
         navGroups={navGroups}
         headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
       >
-        {workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage /> : diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
+        {analyticsRoute ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage /> : diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
