@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { createPortalModulesApi, type PortalRecord } from '@manacommunityapp/api-sdk';
+import { createHealthIntelligenceApi, createPortalModulesApi, type PortalRecord } from '@manacommunityapp/api-sdk';
+import type { SharedPatientRecords } from '@manacommunityapp/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, NotificationBanner, PageHeader, Spinner, StatCard } from '@manacommunityapp/ui-kit';
 import { api } from './lib/api';
 
 const ext = createPortalModulesApi(api);
-type HealthOpsTab = 'appointments' | 'doctors' | 'referrals-consents' | 'healthguard';
+const hi = createHealthIntelligenceApi(api);
+type HealthOpsTab = 'appointments' | 'doctors' | 'referrals-consents' | 'shared-records' | 'healthguard';
 
 function textOf(row: PortalRecord, ...keys: string[]): string {
   for (const key of keys) {
@@ -26,6 +28,7 @@ export default function HealthcareClinicalOpsPage() {
   const [consents, setConsents] = useState<PortalRecord[]>([]);
   const [incidents, setIncidents] = useState<PortalRecord[]>([]);
   const [ambulances, setAmbulances] = useState<PortalRecord[]>([]);
+  const [sharedRecords, setSharedRecords] = useState<SharedPatientRecords[]>([]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -37,6 +40,7 @@ export default function HealthcareClinicalOpsPage() {
         ext.listCaregiverConsents(),
         ext.listHealthGuardAdminIncidents(),
         ext.listHealthGuardAmbulances(),
+        hi.listSharedWithMe(),
       ]);
       if (res[0].status === 'fulfilled') setAppointments(res[0].value);
       if (res[1].status === 'fulfilled') setDoctors(res[1].value);
@@ -44,6 +48,7 @@ export default function HealthcareClinicalOpsPage() {
       if (res[3].status === 'fulfilled') setConsents(res[3].value);
       if (res[4].status === 'fulfilled') setIncidents(res[4].value);
       if (res[5].status === 'fulfilled') setAmbulances(res[5].value);
+      if (res[6].status === 'fulfilled') setSharedRecords(res[6].value);
     } finally {
       setLoading(false);
     }
@@ -87,6 +92,7 @@ export default function HealthcareClinicalOpsPage() {
             ['appointments', 'Appointments Queue'],
             ['doctors', 'Doctor Verification'],
             ['referrals-consents', 'Referrals & Consents'],
+            ['shared-records', 'Consented Patient Records'],
             ['healthguard', 'HealthGuard Dispatch'],
           ] as Array<[HealthOpsTab, string]>
         ).map(([id, label]) => (
@@ -151,6 +157,37 @@ export default function HealthcareClinicalOpsPage() {
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {!loading && tab === 'shared-records' && (
+        <Card>
+          <CardHeader><CardTitle>Resident-Consented Shared Records ({sharedRecords.length})</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {sharedRecords.length === 0 ? (
+              <EmptyState title="No consented patient records" description="Records appear here only when a resident grants explicit sharing consent to your account." />
+            ) : (
+              sharedRecords.map((sr) => (
+                <div key={sr.grantUuid} className="space-y-2 rounded-lg border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{sr.patientName}</span>
+                    <Badge variant="success">Scopes: {sr.grantedScopes.join(', ')}</Badge>
+                  </div>
+                  <p className="text-xs text-slate-500">Purpose: {sr.purpose}{sr.validUntil ? ` · Valid until ${sr.validUntil.slice(0, 10)}` : ''}</p>
+                  {sr.biomarkers.length > 0 && (
+                    <div className="text-xs text-slate-700">
+                      Biomarkers: {sr.biomarkers.map((b) => `${b.biomarkerName}: ${b.numericValue} ${b.unit} (${b.observedDate})`).join(' · ')}
+                    </div>
+                  )}
+                  {sr.medicalRecords.length > 0 && (
+                    <div className="text-xs text-slate-700">
+                      Records: {sr.medicalRecords.map((r) => `${r.title} (${r.recordDate})`).join(', ')}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {!loading && tab === 'healthguard' && (
