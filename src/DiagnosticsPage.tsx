@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, CardContent, PageHeader, Spinner } from '@manacommunityapp/ui-kit';
-import { createHealthcareApi, type HealthcareDiagnosticsSla, type HealthcareDoctorUtilization, type HealthcareReferral } from '@manacommunityapp/api-sdk';
+import { createAutomationApi, createHealthcareApi, type HealthcareDiagnosticsSla, type HealthcareDoctorUtilization, type HealthcareReferral } from '@manacommunityapp/api-sdk';
 import { api } from './lib/api';
 
 const healthcare = createHealthcareApi(api);
+const automationApi = createAutomationApi();
 const today = new Date().toISOString().slice(0, 10);
 
 export default function DiagnosticsPage() {
@@ -13,6 +14,8 @@ export default function DiagnosticsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [aiAudit, setAiAudit] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const refresh = useCallback(async () => {
     setError('');
     try {
@@ -50,7 +53,25 @@ export default function DiagnosticsPage() {
     <PageHeader title="Diagnostics and capacity" description="Track diagnostic report SLAs and today's doctor slot utilization for your active community." />
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
     <Card><CardContent className="p-5">
-      <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">Diagnostic report queue</h2><Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>Refresh</Button></div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Diagnostic report queue</h2>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={aiBusy || loading} onClick={() => void (async () => {
+            setAiBusy(true);
+            try {
+              const breached = records.filter((r) => r.breach && !r.reportDeliveredAt).length;
+              const res = await automationApi.triggerWorkflow(
+                'health-ai-symptom-guide',
+                { queueSize: records.length, breachedCount: breached },
+                (input) => ({ recommendation: `SLA Audit: ${input.queueSize} active orders (${input.breachedCount} breached). Prioritize pending lab reports.` }),
+              );
+              setAiAudit(res.data.recommendation);
+            } finally { setAiBusy(false); }
+          })()}>{aiBusy ? 'Analyzing…' : 'AI SLA Audit'}</Button>
+          <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>Refresh</Button>
+        </div>
+      </div>
+      {aiAudit ? <p className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 p-2.5 text-xs text-indigo-900">{aiAudit}</p> : null}
       {loading ? <Spinner label="Loading diagnostics" /> : records.length === 0 ? <p className="text-sm text-slate-600">No diagnostic SLA records for this community.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">Partner / test</th><th className="p-2">Order</th><th className="p-2">Patient user</th><th className="p-2">Due</th><th className="p-2">Status</th><th className="p-2">Actions</th></tr></thead><tbody>{records.map((record) => <tr key={record.id} className="border-b last:border-0"><td className="p-2"><div className="font-medium">{record.partnerName}</div><div className="text-slate-500">{record.testCategory}</div></td><td className="p-2">{record.orderId}</td><td className="p-2">{record.patientUserId}</td><td className="p-2">{new Date(record.reportDueAt).toLocaleString()}</td><td className="p-2"><span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${record.reportDeliveredAt ? 'bg-emerald-50 text-emerald-700' : record.breach ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{record.reportDeliveredAt ? 'Delivered' : record.breach ? 'Breached' : record.escalated ? 'Escalated' : 'Open'}</span></td><td className="p-2"><div className="flex gap-2">{!record.reportDeliveredAt ? <Button size="sm" disabled={busyId === record.id} onClick={() => void act(record.id, 'delivered')}>Mark delivered</Button> : null}{!record.escalated ? <Button size="sm" variant="outline" disabled={busyId === record.id} onClick={() => void act(record.id, 'escalate')}>Escalate</Button> : null}</div></td></tr>)}</tbody></table></div>}
       <p className="mt-3 text-xs text-slate-500">Patient identifiers are shown as account IDs from the backend; use your approved clinical system for patient details.</p>
     </CardContent></Card>
