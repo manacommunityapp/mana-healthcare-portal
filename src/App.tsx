@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { canManageHealthcare, getPortalAccessRule, hasAnyRole } from '@manacommunityapp/auth-sdk';
+import { canManageHealthcare, getPortalAccessRule } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
 import { createAnalyticsHubApi, createAuthApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
 import { AppShell, Badge, Button, Card, CardContent, Input, NotificationBanner, PageHeader, PortalAnalyticsHubView, Spinner, StatCard } from '@manacommunityapp/ui-kit';
 import { api } from './lib/api';
+import { isHealthcareAdminRole, resolveHealthcareNav } from './lib/access';
 import DiagnosticsPage from './DiagnosticsPage';
 import NoShowsPage from './NoShowsPage';
 import CredentialsPage from './CredentialsPage';
@@ -33,16 +34,10 @@ function errorMessage(error: unknown): string { return error instanceof Error ? 
 
 function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): void; busy: boolean }) {
   const [path, setPath] = useState(() => window.location.pathname);
-  const analyticsRoute = path === '/analytics' || path.startsWith('/analytics/');
-  const diagnosticsRoute = path === '/diagnostics';
-  const clinicalOpsRoute = path === '/clinical-ops';
-  const noShowsRoute = path === '/no-shows';
-  const credentialsRoute = path === '/credentials';
-  const followupsRoute = path === '/followups';
-  const workforceRoute = path === '/workforce';
+  const activeItemId = resolveHealthcareNav(path);
   const canManage = canManageHealthcare(user);
   // The doctor directory and emergency incidents are open to administrators only, whatever permissions a role has.
-  const isAdmin = hasAnyRole(user.role, user.roles, ['SUPER_ADMIN', 'ADMIN', 'COMMUNITY_ADMIN']);
+  const isAdmin = isHealthcareAdminRole(user);
   return (
     <PortalAccessProvider
       portal={portalId}
@@ -54,11 +49,11 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
       <AppShell
         brand={<span className="font-bold text-emerald-700">Mana</span>}
         portalName={portalName}
-        activeItemId={analyticsRoute ? 'analytics' : clinicalOpsRoute ? 'clinical-ops' : diagnosticsRoute ? 'diagnostics' : noShowsRoute ? 'no-shows' : credentialsRoute ? 'credentials' : followupsRoute ? 'followups' : workforceRoute ? 'workforce' : 'overview'}
+        activeItemId={activeItemId}
         navGroups={navGroups}
         headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
       >
-        {analyticsRoute ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage canManage={canManage} isAdmin={isAdmin} /> : diagnosticsRoute ? <DiagnosticsPage canManage={canManage} /> : noShowsRoute ? <NoShowsPage canManage={canManage} /> : credentialsRoute ? <CredentialsPage canManage={canManage} /> : followupsRoute ? <FollowupsPage canManage={canManage} /> : <>
+        {activeItemId === 'analytics' ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : activeItemId === 'workforce' ? <WorkforcePage /> : activeItemId === 'clinical-ops' ? <HealthcareClinicalOpsPage canManage={canManage} isAdmin={isAdmin} /> : activeItemId === 'diagnostics' ? <DiagnosticsPage canManage={canManage} /> : activeItemId === 'no-shows' ? <NoShowsPage canManage={canManage} /> : activeItemId === 'credentials' ? <CredentialsPage canManage={canManage} /> : activeItemId === 'followups' ? <FollowupsPage canManage={canManage} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
