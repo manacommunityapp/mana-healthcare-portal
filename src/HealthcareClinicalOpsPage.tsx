@@ -16,7 +16,7 @@ function textOf(row: PortalRecord, ...keys: string[]): string {
   return '-';
 }
 
-export default function HealthcareClinicalOpsPage() {
+export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canManage: boolean; isAdmin: boolean }) {
   const [tab, setTab] = useState<HealthOpsTab>('appointments');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -35,11 +35,11 @@ export default function HealthcareClinicalOpsPage() {
     try {
       const res = await Promise.allSettled([
         ext.listDoctorAppointments(),
-        ext.listAdminDoctors(),
+        isAdmin ? ext.listAdminDoctors() : [],
         ext.listHealthcareReferrals(),
         ext.listCaregiverConsents(),
-        ext.listHealthGuardAdminIncidents(),
-        ext.listHealthGuardAmbulances(),
+        isAdmin ? ext.listHealthGuardAdminIncidents() : [],
+        isAdmin ? ext.listHealthGuardAmbulances() : [],
         hi.listSharedWithMe(),
       ]);
       if (res[0].status === 'fulfilled') setAppointments(res[0].value);
@@ -52,7 +52,7 @@ export default function HealthcareClinicalOpsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => { void loadAll(); }, [loadAll]);
 
@@ -73,17 +73,19 @@ export default function HealthcareClinicalOpsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Clinical Queue, Doctor Verification, Referrals & HealthGuard"
-        description="Manage live patient appointments, verify medical practitioners, process specialist referrals & caregiver consents, and dispatch ambulances."
+        title={isAdmin ? 'Clinical Queue, Doctor Verification, Referrals & HealthGuard' : 'Clinical Queue & Referrals'}
+        description={isAdmin
+          ? 'Manage live patient appointments, verify medical practitioners, process specialist referrals & caregiver consents, and dispatch ambulances.'
+          : 'Patient appointments, specialist referrals and caregiver consents.'}
       />
 
       {notice && <NotificationBanner variant={notice.variant} onDismiss={() => setNotice(null)}>{notice.text}</NotificationBanner>}
 
       <div className="grid gap-4 md:grid-cols-4">
         <StatCard label="Doctor Queue" value={appointments.length} />
-        <StatCard label="Clinicians" value={doctors.length} />
+        {isAdmin ? <StatCard label="Clinicians" value={doctors.length} /> : null}
         <StatCard label="Active Referrals" value={referrals.length} helper={`Consents: ${consents.length}`} />
-        <StatCard label="HealthGuard Incidents" value={incidents.length} helper={`Ambulances: ${ambulances.length}`} />
+        {isAdmin ? <StatCard label="HealthGuard Incidents" value={incidents.length} helper={`Ambulances: ${ambulances.length}`} /> : null}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -95,7 +97,7 @@ export default function HealthcareClinicalOpsPage() {
             ['shared-records', 'Consented Patient Records'],
             ['healthguard', 'HealthGuard Dispatch'],
           ] as Array<[HealthOpsTab, string]>
-        ).map(([id, label]) => (
+        ).filter(([id]) => isAdmin || (id !== 'doctors' && id !== 'healthguard')).map(([id, label]) => (
           <Button key={id} variant={tab === id ? 'primary' : 'outline'} size="sm" onClick={() => setTab(id)}>{label}</Button>
         ))}
       </div>
@@ -136,10 +138,10 @@ export default function HealthcareClinicalOpsPage() {
               {referrals.length === 0 ? <EmptyState title="No referrals" description="Cross-clinic referrals appear here." /> : referrals.map((ref, idx) => (
                 <div key={String(ref.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
                   <div><p className="font-semibold">{textOf(ref, 'patientName', 'specialty')}</p><p className="text-xs text-slate-500">{textOf(ref, 'status')}</p></div>
-                  <div className="flex gap-2">
+                  {canManage ? <div className="flex gap-2">
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id ?? idx)))}>Accept</Button>
                     <Button size="sm" disabled={busy} onClick={() => void runAction('Referral completed.', () => ext.completeHealthcareReferral(String(ref.id ?? idx)))}>Complete</Button>
-                  </div>
+                  </div> : null}
                 </div>
               ))}
             </CardContent>

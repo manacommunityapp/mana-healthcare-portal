@@ -17,14 +17,7 @@ function today() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-export default function FollowupsPage({ allowed }: { allowed: boolean }) {
-  if (!allowed) return <Card><CardContent className="p-6">
-    <PageHeader title="Prescription follow-ups" description="An authorised community healthcare office account is required." />
-  </CardContent></Card>;
-  return <FollowupQueue />;
-}
-
-function FollowupQueue() {
+export default function FollowupsPage({ canManage }: { canManage: boolean }) {
   const [rows, setRows] = useState<Followup[]>([]);
   const [filter, setFilter] = useState('');
   const [dueBy, setDueBy] = useState('');
@@ -80,7 +73,7 @@ function FollowupQueue() {
   );
 
   return <div className="space-y-5">
-    <PageHeader title="Prescription follow-ups" description="Review pending follow-ups for your community and mark completed follow-ups." actions={<Button variant="outline" disabled={loading || completing !== null} onClick={() => void load()}>Refresh</Button>} />
+    <PageHeader title="Prescription follow-ups" description={canManage ? 'Review pending follow-ups for your community and mark completed follow-ups.' : 'Review pending follow-ups for your community.'} actions={<Button variant="outline" disabled={loading || completing !== null} onClick={() => void load()}>Refresh</Button>} />
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
     {loading ? <Spinner label="Loading prescription follow-ups" /> : loaded && <>
@@ -111,7 +104,7 @@ function FollowupQueue() {
             <div><dt className="text-slate-500">Due date</dt><dd>{row.followupDueDate}</dd></div>
             <div><dt className="text-slate-500">Reminder recorded</dt><dd>{row.reminderSent ? 'Yes' : 'No'}</dd></div>
           </dl>
-          <Button size="sm" disabled={completing !== null} onClick={() => void complete(row)}>{completing === row.id ? 'Completing…' : 'Mark complete'}</Button>
+          {canManage ? <Button size="sm" disabled={completing !== null} onClick={() => void complete(row)}>{completing === row.id ? 'Completing…' : 'Mark complete'}</Button> : null}
         </article>)}
       </CardContent></Card>
     </>}

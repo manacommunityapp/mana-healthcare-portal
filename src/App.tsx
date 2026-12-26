@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { getPortalAccessRule, hasAnyRole } from '@manacommunityapp/auth-sdk';
+import { canManageHealthcare, getPortalAccessRule, hasAnyRole } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
 import { createAnalyticsHubApi, createAuthApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
 import { AppShell, Badge, Button, Card, CardContent, Input, NotificationBanner, PageHeader, PortalAnalyticsHubView, Spinner, StatCard } from '@manacommunityapp/ui-kit';
@@ -40,7 +40,9 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
   const credentialsRoute = path === '/credentials';
   const followupsRoute = path === '/followups';
   const workforceRoute = path === '/workforce';
-  const canManageFollowups = Boolean(user.communityId) && hasAnyRole(user.role, user.roles, ['SUPER_ADMIN', 'ADMIN', 'SOCIETY_ADMIN', 'COMMUNITY_ADMIN']);
+  const canManage = canManageHealthcare(user);
+  // The doctor directory and emergency incidents are open to administrators only, whatever permissions a role has.
+  const isAdmin = hasAnyRole(user.role, user.roles, ['SUPER_ADMIN', 'ADMIN', 'COMMUNITY_ADMIN']);
   return (
     <PortalAccessProvider
       portal={portalId}
@@ -56,7 +58,7 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
         navGroups={navGroups}
         headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
       >
-        {analyticsRoute ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage /> : diagnosticsRoute ? <DiagnosticsPage /> : noShowsRoute ? <NoShowsPage /> : credentialsRoute ? <CredentialsPage /> : followupsRoute ? <FollowupsPage allowed={canManageFollowups} /> : <>
+        {analyticsRoute ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : workforceRoute ? <WorkforcePage /> : clinicalOpsRoute ? <HealthcareClinicalOpsPage canManage={canManage} isAdmin={isAdmin} /> : diagnosticsRoute ? <DiagnosticsPage canManage={canManage} /> : noShowsRoute ? <NoShowsPage canManage={canManage} /> : credentialsRoute ? <CredentialsPage canManage={canManage} /> : followupsRoute ? <FollowupsPage canManage={canManage} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Account" value={user.fullName || user.email || user.userId} />
@@ -66,8 +68,8 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
           </div>
           <Card className="mt-6"><CardContent className="space-y-2 p-6">
             <h2 className="font-semibold">Healthcare workspace</h2>
-            <p className="text-sm text-slate-600">Review diagnostics capacity, appointment no-shows and provider credentials. Prescription follow-ups require an authorized community office account.</p>
-            <nav aria-label="Healthcare shortcuts" className="grid gap-3 pt-3 sm:grid-cols-2">{navGroups.flatMap((group) => group.items).filter((item) => item.id !== 'overview' && (item.id !== 'followups' || canManageFollowups)).map((item) => <a key={item.id} href={item.href} className="rounded-lg border border-slate-200 p-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50">{item.label}</a>)}</nav>
+            <p className="text-sm text-slate-600">{canManage ? 'Review and update diagnostics, appointment no-shows, provider credentials and prescription follow-ups.' : 'Review diagnostics, appointment no-shows, provider credentials and prescription follow-ups. Your account can view these records but not change them.'}</p>
+            <nav aria-label="Healthcare shortcuts" className="grid gap-3 pt-3 sm:grid-cols-2">{navGroups.flatMap((group) => group.items).filter((item) => item.id !== 'overview').map((item) => <a key={item.id} href={item.href} className="rounded-lg border border-slate-200 p-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50">{item.label}</a>)}</nav>
           </CardContent></Card>
         </>}
       </AppShell>
