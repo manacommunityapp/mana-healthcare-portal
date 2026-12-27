@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { canManageHealthcare, getPortalAccessRule } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
 import { createAnalyticsHubApi, createAuthApi, createMyAccessApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
-import { AppShell, Badge, Button, Card, CardContent, Input, MyAccessView, NotificationBanner, PageHeader, PortalAnalyticsHubView, Spinner, StatCard } from '@manacommunityapp/ui-kit';
+import { AppShell, Badge, Button, Card, CardContent, Input, MyAccessView, NotificationBanner, PageHeader, PortalAnalyticsHubView, Spinner, StatCard, UserProfileMenu } from '@manacommunityapp/ui-kit';
 import { api } from './lib/api';
 import { isHealthcareAdminRole, resolveHealthcareNav } from './lib/access';
 import DiagnosticsPage from './DiagnosticsPage';
@@ -48,11 +48,22 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
       denied={(decision) => <main className="mx-auto grid min-h-screen max-w-xl place-items-center p-6"><Card><CardContent className="space-y-4 p-6"><PageHeader title="Workspace unavailable" description={decision.message} />{decision.reason === 'role_or_permission_required' ? <MyAccessView client={myAccess} /> : null}<Button variant="outline" onClick={onLogout} disabled={busy}>Sign out</Button></CardContent></Card></main>}
     >
       <AppShell
-        brand={<span className="font-bold text-emerald-700">Mana</span>}
+        brand={<span className="font-bold tracking-tight text-white">Mana</span>}
         portalName={portalName}
+        sidebarVariant="brand"
         activeItemId={activeItemId}
         navGroups={navGroups}
-        headerActions={<div className="flex items-center gap-3"><Badge variant="success">{workspaceLabel} access verified</Badge><Button variant="outline" size="sm" onClick={onLogout} disabled={busy}>Sign out</Button></div>}
+        headerActions={<Badge variant="success">{workspaceLabel} access verified</Badge>}
+        userMenu={
+          <UserProfileMenu
+            name={user.fullName || user.email || String(user.userId)}
+            email={user.email}
+            roleLabel={user.role || 'Healthcare'}
+            contextLabel={user.communityName || (user.communityId ? `Community #${user.communityId}` : 'Healthcare workspace')}
+            onLogout={onLogout}
+            busy={busy}
+          />
+        }
       >
         {activeItemId === 'analytics' ? <PortalAnalyticsHubView client={analyticsApi} pathname={path} onNavigate={(href) => setPath(href)} title="Healthcare Analytics" description="Clinical capacity, appointments, diagnostics SLA, and workspace insights." /> : activeItemId === 'workforce' ? <WorkforcePage /> : activeItemId === 'clinical-ops' ? <HealthcareClinicalOpsPage canManage={canManage} isAdmin={isAdmin} /> : activeItemId === 'diagnostics' ? <DiagnosticsPage canManage={canManage} /> : activeItemId === 'no-shows' ? <NoShowsPage canManage={canManage} /> : activeItemId === 'credentials' ? <CredentialsPage canManage={canManage} /> : activeItemId === 'followups' ? <FollowupsPage canManage={canManage} /> : <>
           <PageHeader title={portalName} description={`Workspace for authorised ${workspaceLabel} accounts.`} />
