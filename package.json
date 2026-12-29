@@ -1,7 +1,7 @@
 {
   "scripts": {
     "type-check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/access.test.ts",
+    "test": "node --experimental-strip-types --test tests/access.test.ts tests/dates.test.ts",
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "preview": "vite preview"
