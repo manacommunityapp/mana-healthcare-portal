@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, CardContent, PageHeader, Spinner } from '@manacommunityapp/ui-kit';
 import { createAutomationApi, createHealthcareApi, type HealthcareDiagnosticsSla, type HealthcareDoctorUtilization, type HealthcareReferral } from '@manacommunityapp/api-sdk';
 import { api } from './lib/api';
+import { localDate } from './lib/dates';
 
 const healthcare = createHealthcareApi(api);
 const automationApi = createAutomationApi();
-const today = new Date().toISOString().slice(0, 10);
 
 export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
+  const [today] = useState(() => localDate());
   const [records, setRecords] = useState<HealthcareDiagnosticsSla[]>([]);
   const [utilization, setUtilization] = useState<HealthcareDoctorUtilization[]>([]);
   const [referrals, setReferrals] = useState<HealthcareReferral[]>([]);
@@ -26,7 +27,7 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load healthcare operations.');
     } finally { setLoading(false); }
-  }, []);
+  }, [today]);
   useEffect(() => { void refresh(); }, [refresh]);
 
   async function act(id: number, action: 'delivered' | 'escalate') {
@@ -60,12 +61,11 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
             setAiBusy(true);
             try {
               const breached = records.filter((r) => r.breach && !r.reportDeliveredAt).length;
-              const res = await automationApi.triggerWorkflow(
+              const res = await automationApi.triggerWorkflow<object, { recommendation: string }>(
                 'health-ai-symptom-guide',
                 { queueSize: records.length, breachedCount: breached },
-                (input) => ({ recommendation: `SLA Audit: ${input.queueSize} active orders (${input.breachedCount} breached). Prioritize pending lab reports.` }),
               );
-              setAiAudit(res.data.recommendation);
+              setAiAudit(res.status === 'success' ? res.data.recommendation : 'The AI audit is not available right now, so nothing was checked.');
             } finally { setAiBusy(false); }
           })()}>{aiBusy ? 'Analyzing…' : 'AI SLA Audit'}</Button>
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>Refresh</Button>
