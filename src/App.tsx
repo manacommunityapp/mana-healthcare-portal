@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { canManageHealthcare, getPortalAccessRule } from '@manacommunityapp/auth-sdk';
 import { PortalAccessProvider } from '@manacommunityapp/auth-sdk/react';
 import { createAnalyticsHubApi, createAuthApi, createMyAccessApi, ManaApiError, type StoredUser } from '@manacommunityapp/api-sdk';
@@ -35,6 +35,23 @@ function errorMessage(error: unknown): string { return error instanceof Error ? 
 
 function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): void; busy: boolean }) {
   const [path, setPath] = useState(() => window.location.pathname);
+  useEffect(() => {
+    const sync = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  function navigate(item: { href?: string }) {
+    if (!item.href) return;
+    window.history.pushState(null, '', item.href);
+    setPath(item.href);
+    window.scrollTo(0, 0);
+  }
+  // A plain click changes the page in place; opening a link in a new tab still works.
+  function followLink(event: MouseEvent, href: string) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate({ href });
+  }
   const activeItemId = resolveHealthcareNav(path);
   const canManage = canManageHealthcare(user);
   // The doctor directory and emergency incidents are open to administrators only, whatever permissions a role has.
@@ -52,6 +69,7 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
         portalName={portalName}
         sidebarVariant="brand"
         activeItemId={activeItemId}
+        onNavigate={navigate}
         navGroups={navGroups}
         headerActions={<Badge variant="success">{workspaceLabel} access verified</Badge>}
         userMenu={
@@ -76,7 +94,7 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
           <Card className="mt-6"><CardContent className="space-y-2 p-6">
             <h2 className="font-semibold">Healthcare workspace</h2>
             <p className="text-sm text-slate-600">{canManage ? 'Review and update diagnostics, appointment no-shows, provider credentials and prescription follow-ups.' : 'Review diagnostics, appointment no-shows, provider credentials and prescription follow-ups. Your account can view these records but not change them.'}</p>
-            <nav aria-label="Healthcare shortcuts" className="grid gap-3 pt-3 sm:grid-cols-2">{navGroups.flatMap((group) => group.items).filter((item) => item.id !== 'overview').map((item) => <a key={item.id} href={item.href} className="rounded-lg border border-slate-200 p-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50">{item.label}</a>)}</nav>
+            <nav aria-label="Healthcare shortcuts" className="grid gap-3 pt-3 sm:grid-cols-2">{navGroups.flatMap((group) => group.items).filter((item) => item.id !== 'overview').map((item) => <a key={item.id} href={item.href} onClick={(event) => followLink(event, item.href)} className="rounded-lg border border-slate-200 p-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50">{item.label}</a>)}</nav>
           </CardContent></Card>
         </>}
       </AppShell>
