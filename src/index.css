@@ -2,3 +2,124 @@
 @import '@manacommunityapp/ui-kit/tokens.css';
 @source '../node_modules/@manacommunityapp/ui-kit/src/**/*.{ts,tsx}';
 
+/*
+ * Stitch Design System Tokens — Mana Healthcare Portal
+ * Overrides shared ui-kit defaults with restrained Sapphire Blue (#004AC6),
+ * Ice Tint (#F0F4FF), crisp white surfaces (#FFFFFF), and accessible semantic containers.
+ */
+:root {
+  --mana-bg-base: #F0F4FF;
+  --mana-bg-card: #FFFFFF;
+  --mana-bg-elevated: #F2F3FF;
+  --mana-bg-input: #FFFFFF;
+
+  --mana-border: #C3C6D7;
+  --mana-border-hover: #8186A6;
+
+  --mana-text-primary: #131B2E;
+  --mana-text-muted: #434655;
+  --mana-text-dim: #8186A6;
+
+  --mana-accent: #004AC6;
+  --mana-accent-hover: #2563EB;
+  --mana-accent-pressed: #003A9E;
+  --mana-accent-glow: rgba(0, 74, 198, 0.14);
+  --mana-accent-soft: #EAEDFF;
+  --hero-gradient: linear-gradient(180deg, #1E1B4B 0%, #312E81 55%, #4C1D95 100%);
+
+  --mana-success: #006247;
+  --mana-danger: #BA1A1A;
+  --mana-info: #004AC6;
+  --mana-warning: #855300;
+
+  --background: var(--mana-bg-base);
+  --foreground: var(--mana-text-primary);
+  --card: var(--mana-bg-card);
+  --card-foreground: var(--mana-text-primary);
+  --popover: var(--mana-bg-card);
+  --popover-foreground: var(--mana-text-primary);
+  --primary: var(--mana-accent);
+  --primary-foreground: #FFFFFF;
+  --secondary: #EAEDFF;
+  --secondary-foreground: #004AC6;
+  --muted: var(--mana-bg-elevated);
+  --muted-foreground: var(--mana-text-muted);
+  --accent: #EAEDFF;
+  --accent-foreground: #004AC6;
+  --destructive: var(--mana-danger);
+  --destructive-foreground: #FFFFFF;
+  --border: var(--mana-border);
+  --input-background: #FFFFFF;
+  --ring: #004AC6;
+  --radius: 0.75rem;
+
+  --sidebar: #1E1B4B;
+  --sidebar-foreground: #EEF0FF;
+  --sidebar-primary: #004AC6;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #312E81;
+  --sidebar-accent-foreground: #EEF0FF;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-ring: #004AC6;
+
+  --mana-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mana-font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mana-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@theme inline {
+  --color-on-primary: #FFFFFF;
+  --color-primary-hover: #2563EB;
+  --color-primary-container: #EAEDFF;
+  --color-on-primary-container: #004AC6;
+
+  --color-sidebar-start: #1E1B4B;
+  --color-sidebar-mid: #312E81;
+  --color-sidebar-end: #4C1D95;
+  --color-on-sidebar: #EEF0FF;
+  --color-sidebar-muted: #B4C5FF;
+  --color-sidebar-active: #312E81;
+
+  --color-on-background: #131B2E;
+  --color-surface: #FFFFFF;
+  --color-on-surface: #131B2E;
+  --color-surface-subtle: #F2F3FF;
+  --color-on-surface-subtle: #434655;
+  --color-surface-container: #EAEDFF;
+  --color-on-surface-container: #131B2E;
+  --color-on-surface-variant: #434655;
+
+  --color-outline: #8186A6;
+  --color-outline-variant: #C3C6D7;
+
+  --color-success-container: #E6FAF5;
+  --color-on-success-container: #00513B;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #684000;
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+  --color-info-container: #EAEDFF;
+  --color-on-info-container: #004AC6;
+}
+
+@layer base {
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--mana-font-sans);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,11 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, CardContent, PageHeader, Spinner } from '@manacommunityapp/ui-kit';
-import { createAutomationApi, createHealthcareApi, type HealthcareDiagnosticsSla, type HealthcareDoctorUtilization, type HealthcareReferral } from '@manacommunityapp/api-sdk';
+import { Button } from '@manacommunityapp/ui-kit';
+import {
+  createAutomationApi,
+  createHealthcareApi,
+  type HealthcareDiagnosticsSla,
+  type HealthcareDoctorUtilization,
+  type HealthcareReferral,
+} from '@manacommunityapp/api-sdk';
+import { AnalyticsIcon, RefreshIcon, SparklesIcon } from './components/Icons';
+import { EmptyPanel, FeedbackBanner, SkeletonCards, StatusBadge } from './components/PortalPrimitives';
 import { api } from './lib/api';
 import { localDate } from './lib/dates';
 
 const healthcare = createHealthcareApi(api);
 const automationApi = createAutomationApi();
+
+function diagnosticStatus(record: HealthcareDiagnosticsSla) {
+  if (record.reportDeliveredAt) return { tone: 'success' as const, label: 'Delivered' };
+  if (record.breach) return { tone: 'error' as const, label: 'Breached' };
+  if (record.escalated) return { tone: 'info' as const, label: 'Escalated' };
+  return { tone: 'warning' as const, label: 'Open' };
+}
+
+function referralStatusTone(referral: HealthcareReferral) {
+  const status = (referral.status || '').toUpperCase();
+  if (status === 'COMPLETED') return 'success' as const;
+  if ((referral.urgency || '').toUpperCase() === 'URGENT') return 'warning' as const;
+  return 'info' as const;
+}
 
 export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
   const [today] = useState(() => localDate());
@@ -15,67 +37,413 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
   const [aiAudit, setAiAudit] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+
   const refresh = useCallback(async () => {
     setError('');
     try {
-      const [diagnostics, slots, referralRows] = await Promise.all([healthcare.listDiagnostics(), healthcare.getUtilizationForDate(today), healthcare.listReferrals()]);
+      const [diagnostics, slots, referralRows] = await Promise.all([
+        healthcare.listDiagnostics(),
+        healthcare.getUtilizationForDate(today),
+        healthcare.listReferrals(),
+      ]);
       setRecords(diagnostics);
       setUtilization(slots);
       setReferrals(referralRows);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load healthcare operations.');
-    } finally { setLoading(false); }
+    } finally {
+      setLoading(false);
+    }
   }, [today]);
-  useEffect(() => { void refresh(); }, [refresh]);
 
-  async function act(id: number, action: 'delivered' | 'escalate') {
-    setBusyId(id); setError('');
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function act(id: number, orderId: number, action: 'delivered' | 'escalate') {
+    setBusyId(id);
+    setError('');
+    setFeedback('');
     try {
-      if (action === 'delivered') await healthcare.markDiagnosticDelivered(id);
-      else await healthcare.escalateDiagnostic(id, 'Escalated from healthcare workspace');
+      if (action === 'delivered') {
+        await healthcare.markDiagnosticDelivered(id);
+        setFeedback(`Order ORD-${orderId} marked delivered.`);
+      } else {
+        await healthcare.escalateDiagnostic(id, 'Escalated from healthcare workspace');
+        setFeedback(`Order ORD-${orderId} escalated.`);
+      }
       await refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The operation could not be updated.'); }
-    finally { setBusyId(null); }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The operation could not be updated.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function referralAction(id: number, action: 'book' | 'complete') {
-    setBusyId(id); setError('');
+    setBusyId(id);
+    setError('');
+    setFeedback('');
     try {
-      if (action === 'book') await healthcare.markReferralAppointmentBooked(id, today);
-      else await healthcare.completeReferral(id);
+      if (action === 'book') {
+        await healthcare.markReferralAppointmentBooked(id, today);
+        setFeedback('Referral appointment booked for today.');
+      } else {
+        await healthcare.completeReferral(id);
+        setFeedback('Referral marked complete.');
+      }
       await refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The referral could not be updated.'); }
-    finally { setBusyId(null); }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The referral could not be updated.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
-  return <div className="space-y-6">
-    <PageHeader title="Diagnostics and capacity" description="Track diagnostic report SLAs and today's doctor slot utilization for your active community." />
-    {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
-    <Card><CardContent className="p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Diagnostic report queue</h2>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={aiBusy || loading} onClick={() => void (async () => {
-            setAiBusy(true);
-            try {
-              const breached = records.filter((r) => r.breach && !r.reportDeliveredAt).length;
-              const res = await automationApi.triggerWorkflow<object, { recommendation: string }>(
-                'health-ai-symptom-guide',
-                { queueSize: records.length, breachedCount: breached },
-              );
-              setAiAudit(res.status === 'success' ? res.data.recommendation : 'The AI audit is not available right now, so nothing was checked.');
-            } finally { setAiBusy(false); }
-          })()}>{aiBusy ? 'Analyzing…' : 'AI SLA Audit'}</Button>
-          <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>Refresh</Button>
-        </div>
+  async function runAiAudit() {
+    setAiBusy(true);
+    try {
+      const breached = records.filter((r) => r.breach && !r.reportDeliveredAt).length;
+      const res = await automationApi.triggerWorkflow<object, { recommendation: string }>(
+        'health-ai-symptom-guide',
+        { queueSize: records.length, breachedCount: breached },
+      );
+      setAiAudit(
+        res.status === 'success'
+          ? res.data.recommendation
+          : 'The AI audit is not available right now, so nothing was checked.',
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-[20px] font-bold leading-[26px] tracking-[-0.02em] text-on-surface">
+          Diagnostics and capacity
+        </h1>
+        <p className="mt-1 text-[12px] text-on-surface-variant">
+          Track diagnostic report SLAs, daily doctor slot utilization, and active specialist referrals.
+        </p>
       </div>
-      {aiAudit ? <p className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 p-2.5 text-xs text-indigo-900">{aiAudit}</p> : null}
-      {loading ? <Spinner label="Loading diagnostics" /> : records.length === 0 ? <p className="text-sm text-slate-600">No diagnostic SLA records for this community.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">Partner / test</th><th className="p-2">Order</th><th className="p-2">Patient user</th><th className="p-2">Due</th><th className="p-2">Status</th><th className="p-2">Actions</th></tr></thead><tbody>{records.map((record) => <tr key={record.id} className="border-b last:border-0"><td className="p-2"><div className="font-medium">{record.partnerName}</div><div className="text-slate-500">{record.testCategory}</div></td><td className="p-2">{record.orderId}</td><td className="p-2">{record.patientUserId}</td><td className="p-2">{new Date(record.reportDueAt).toLocaleString()}</td><td className="p-2"><span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${record.reportDeliveredAt ? 'bg-emerald-50 text-emerald-700' : record.breach ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{record.reportDeliveredAt ? 'Delivered' : record.breach ? 'Breached' : record.escalated ? 'Escalated' : 'Open'}</span></td><td className="p-2"><div className="flex gap-2">{canManage && !record.reportDeliveredAt ? <Button size="sm" disabled={busyId === record.id} onClick={() => void act(record.id, 'delivered')}>Mark delivered</Button> : null}{canManage && !record.escalated ? <Button size="sm" variant="outline" disabled={busyId === record.id} onClick={() => void act(record.id, 'escalate')}>Escalate</Button> : null}</div></td></tr>)}</tbody></table></div>}
-      <p className="mt-3 text-xs text-slate-500">Patient identifiers are shown as account IDs from the backend; use your approved clinical system for patient details.</p>
-    </CardContent></Card>
-    <Card><CardContent className="p-5"><h2 className="mb-4 font-semibold">Doctor utilization · {today}</h2>{loading ? <Spinner label="Loading utilization" /> : utilization.length === 0 ? <p className="text-sm text-slate-600">No utilization records for today.</p> : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{utilization.map((slot) => <div key={slot.id} className="rounded-lg border p-3"><div className="font-medium">Doctor {slot.doctorId}</div><div className="mt-2 text-sm text-slate-600">Booked {slot.bookedSlots}/{slot.totalSlots} · Attended {slot.attendedSlots}</div><div className="text-sm text-slate-600">No-shows {slot.noShowSlots} · Cancelled {slot.cancelledSlots}</div></div>)}</div>}</CardContent></Card>
-    <Card><CardContent className="p-5"><h2 className="mb-4 font-semibold">Referrals</h2>{loading ? <Spinner label="Loading referrals" /> : referrals.length === 0 ? <p className="text-sm text-slate-600">No referrals for this community.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">Patient account</th><th className="p-2">Referred to</th><th className="p-2">Urgency / status</th><th className="p-2">Reason</th><th className="p-2">Actions</th></tr></thead><tbody>{referrals.map((referral) => <tr key={referral.id} className="border-b align-top last:border-0"><td className="p-2">{referral.patientUserId}</td><td className="p-2"><div className="font-medium">{referral.referredToName}</div><div className="text-slate-500">{referral.specialization || referral.referredToType}</div></td><td className="p-2"><div>{referral.urgency || 'ROUTINE'}</div><div className="text-slate-500">{referral.status}</div></td><td className="max-w-sm p-2">{referral.reason}</td><td className="p-2"><div className="flex gap-2">{canManage && !referral.appointmentBooked && referral.status !== 'COMPLETED' ? <Button size="sm" variant="outline" disabled={busyId === referral.id} onClick={() => void referralAction(referral.id, 'book')}>Book today</Button> : null}{canManage && referral.status !== 'COMPLETED' ? <Button size="sm" disabled={busyId === referral.id} onClick={() => void referralAction(referral.id, 'complete')}>Complete</Button> : null}</div></td></tr>)}</tbody></table></div>}<p className="mt-3 text-xs text-slate-500">Referral details are available only through the backend office policy and active community context.</p></CardContent></Card>
-  </div>;
+
+      {error ? (
+        <FeedbackBanner
+          variant="error"
+          title="Unable to load diagnostics data"
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void refresh();
+          }}
+        />
+      ) : null}
+
+      {feedback ? (
+        <FeedbackBanner variant="success" message={feedback} onDismiss={() => setFeedback('')} />
+      ) : null}
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-[16px] font-bold tracking-[-0.01em] text-on-surface">Diagnostic report queue</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              disabled={aiBusy || loading}
+              loading={aiBusy}
+              leftIcon={<SparklesIcon size={15} />}
+              onClick={() => void runAiAudit()}
+            >
+              {aiBusy ? 'Analyzing…' : 'AI SLA Audit'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              leftIcon={<RefreshIcon size={15} />}
+              onClick={() => {
+                setLoading(true);
+                void refresh();
+              }}
+            >
+              Refresh
+            </Button>
+          </div>
+        </div>
+
+        {aiAudit ? (
+          <div className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AnalyticsIcon size={18} className="text-[var(--primary)]" />
+                <h3 className="text-[13px] font-semibold text-on-surface">AI SLA Audit Recommendations</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiAudit('')}
+                className="text-[12px] font-medium text-on-surface-variant hover:text-on-surface"
+              >
+                Dismiss
+              </button>
+            </div>
+            <p className="rounded border border-outline-variant bg-surface-subtle p-3 text-[12px] text-on-surface">
+              {aiAudit}
+            </p>
+          </div>
+        ) : null}
+
+        {loading ? (
+          <div className="rounded-md border border-outline-variant bg-surface p-6">
+            <div className="space-y-3">
+              <div className="h-9 animate-pulse rounded bg-surface-subtle" />
+              <div className="h-11 animate-pulse rounded bg-surface-subtle" />
+              <div className="h-11 animate-pulse rounded bg-surface-subtle" />
+            </div>
+          </div>
+        ) : records.length === 0 ? (
+          <EmptyPanel
+            title="No diagnostic SLA records"
+            description="There are no diagnostic report SLA records for this community."
+          />
+        ) : (
+          <div className="overflow-hidden rounded-md border border-outline-variant bg-surface">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left">
+                <thead className="border-b border-outline-variant bg-surface-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Partner / test
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Order
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Patient account
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Due
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Status
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {records.map((record) => {
+                    const status = diagnosticStatus(record);
+                    return (
+                      <tr key={record.id} className="transition-colors hover:bg-surface-subtle">
+                        <td className="px-4 py-3">
+                          <div className="text-[12px] font-semibold text-on-surface">{record.partnerName}</div>
+                          <div className="text-[12px] text-on-surface-variant">{record.testCategory}</div>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[12px] font-medium text-on-surface tabular-nums">
+                          {record.orderId}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[12px] text-on-surface-variant tabular-nums">
+                          {record.patientUserId}
+                        </td>
+                        <td className="px-4 py-3 text-[12px] text-on-surface-variant tabular-nums">
+                          {new Date(record.reportDueAt).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {record.reportDeliveredAt && record.escalated ? (
+                            <span className="text-[12px] text-on-surface-variant">Completed</span>
+                          ) : canManage ? (
+                            <div className="inline-flex items-center gap-2">
+                              {!record.reportDeliveredAt ? (
+                                <Button
+                                  size="sm"
+                                  disabled={busyId === record.id}
+                                  onClick={() => void act(record.id, record.orderId, 'delivered')}
+                                >
+                                  Mark delivered
+                                </Button>
+                              ) : null}
+                              {!record.escalated ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === record.id}
+                                  onClick={() => void act(record.id, record.orderId, 'escalate')}
+                                >
+                                  Escalate
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-[12px] text-on-surface-variant">View-only</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        <p className="text-[12px] text-on-surface-variant">
+          Patient identifiers are shown as account IDs from the backend; use your approved clinical system for patient details.
+        </p>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[16px] font-bold tracking-[-0.01em] text-on-surface">Doctor utilization</h2>
+          <span className="text-[12px] text-on-surface-variant tabular-nums">{today}</span>
+        </div>
+
+        {loading ? (
+          <SkeletonCards count={3} />
+        ) : utilization.length === 0 ? (
+          <EmptyPanel
+            title="No utilization records for today"
+            description={`No doctor slot utilization records have been recorded for ${today}.`}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {utilization.map((slot) => (
+              <article
+                key={slot.id}
+                className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-on-surface">Doctor #{slot.doctorId}</h3>
+                    <p className="text-[12px] text-on-surface-variant tabular-nums">Slot date {slot.slotDate}</p>
+                  </div>
+                  <StatusBadge tone="info" className="tabular-nums">
+                    {slot.bookedSlots} / {slot.totalSlots} slots
+                  </StatusBadge>
+                </div>
+                <dl className="grid grid-cols-3 gap-2 border-t border-outline-variant pt-2.5 text-center">
+                  <div>
+                    <dt className="text-[11px] font-medium text-on-surface-variant">Attended</dt>
+                    <dd className="text-[14px] font-bold text-[var(--mana-success)] tabular-nums">
+                      {slot.attendedSlots}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-medium text-on-surface-variant">No-shows</dt>
+                    <dd className="text-[14px] font-bold text-[var(--mana-warning)] tabular-nums">
+                      {slot.noShowSlots}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-medium text-on-surface-variant">Cancelled</dt>
+                    <dd className="text-[14px] font-bold text-on-surface-variant tabular-nums">
+                      {slot.cancelledSlots}
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-[16px] font-bold tracking-[-0.01em] text-on-surface">Referrals</h2>
+        {loading ? (
+          <div className="h-32 animate-pulse rounded-md border border-outline-variant bg-surface" />
+        ) : referrals.length === 0 ? (
+          <EmptyPanel
+            title="No active referrals"
+            description="There are currently no pending or scheduled specialist referrals for this community."
+          />
+        ) : (
+          <div className="overflow-hidden rounded-md border border-outline-variant bg-surface">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] border-collapse text-left">
+                <thead className="border-b border-outline-variant bg-surface-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Patient account
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Referred to
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Urgency / status
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Reason
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {referrals.map((referral) => (
+                    <tr key={referral.id} className="align-top transition-colors hover:bg-surface-subtle">
+                      <td className="px-4 py-3 font-mono text-[12px] font-medium text-on-surface tabular-nums">
+                        {referral.patientUserId}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="text-[12px] font-semibold text-on-surface">{referral.referredToName}</div>
+                        <div className="text-[12px] text-on-surface-variant">
+                          {referral.specialization || referral.referredToType}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge tone={referralStatusTone(referral)}>
+                          {referral.urgency || 'ROUTINE'} · {referral.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="max-w-sm px-4 py-3 text-[12px] text-on-surface-variant">{referral.reason}</td>
+                      <td className="px-4 py-3 text-right">
+                        {canManage ? (
+                          <div className="inline-flex items-center gap-2">
+                            {!referral.appointmentBooked && referral.status !== 'COMPLETED' ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busyId === referral.id}
+                                onClick={() => void referralAction(referral.id, 'book')}
+                              >
+                                Book today
+                              </Button>
+                            ) : null}
+                            {referral.status !== 'COMPLETED' ? (
+                              <Button
+                                size="sm"
+                                disabled={busyId === referral.id}
+                                onClick={() => void referralAction(referral.id, 'complete')}
+                              >
+                                Complete
+                              </Button>
+                            ) : (
+                              <span className="text-[12px] text-on-surface-variant">Completed</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-on-surface-variant">View-only</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        <p className="text-[12px] text-on-surface-variant">
+          Referral details are available only through the backend office policy and active community context.
+        </p>
+      </section>
+    </div>
+  );
 }

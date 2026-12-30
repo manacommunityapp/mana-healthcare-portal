@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createHealthIntelligenceApi, createPortalModulesApi, type PortalRecord } from '@manacommunityapp/api-sdk';
 import type { SharedPatientRecords } from '@manacommunityapp/types';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, NotificationBanner, PageHeader, Spinner, StatCard } from '@manacommunityapp/ui-kit';
+import { Button } from '@manacommunityapp/ui-kit';
+import { RefreshIcon, VisibilityIcon } from './components/Icons';
+import { EmptyPanel, FeedbackBanner, KpiCard, StatusBadge } from './components/PortalPrimitives';
 import { api } from './lib/api';
 
 const ext = createPortalModulesApi(api);
@@ -14,6 +16,14 @@ function textOf(row: PortalRecord, ...keys: string[]): string {
     if (v !== undefined && v !== null && String(v).trim() !== '') return String(v);
   }
   return '-';
+}
+
+function statusToneOf(raw: string): 'success' | 'warning' | 'error' | 'info' | 'neutral' {
+  const value = raw.toUpperCase();
+  if (value.includes('COMPLET') || value.includes('ACTIVE') || value.includes('VERIF')) return 'success';
+  if (value.includes('WAIT') || value.includes('PEND') || value.includes('URGENT')) return 'warning';
+  if (value.includes('CRIT') || value.includes('HIGH') || value.includes('EMERG') || value.includes('OPEN')) return 'error';
+  return 'info';
 }
 
 export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canManage: boolean; isAdmin: boolean }) {
@@ -54,7 +64,9 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
     }
   }, [isAdmin]);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
   async function runAction(msg: string, fn: () => Promise<unknown>) {
     setBusy(true);
@@ -70,155 +82,416 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
     }
   }
 
+  const tabs: Array<{ id: HealthOpsTab; label: string; count: number; danger?: boolean }> = (
+    [
+      { id: 'appointments' as const, label: 'Appointments Queue', count: appointments.length },
+      { id: 'doctors' as const, label: 'Doctor Verification', count: doctors.length },
+      { id: 'referrals-consents' as const, label: 'Referrals & Consents', count: referrals.length + consents.length },
+      { id: 'shared-records' as const, label: 'Consented Patient Records', count: sharedRecords.length },
+      {
+        id: 'healthguard' as const,
+        label: 'HealthGuard Dispatch',
+        count: incidents.length + ambulances.length,
+        danger: incidents.length > 0,
+      },
+    ]
+  ).filter((item) => isAdmin || (item.id !== 'doctors' && item.id !== 'healthguard'));
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={isAdmin ? 'Clinical Queue, Doctor Verification, Referrals & HealthGuard' : 'Clinical Queue & Referrals'}
-        description={isAdmin
-          ? 'Manage live patient appointments, verify medical practitioners, process specialist referrals & caregiver consents, and dispatch ambulances.'
-          : 'Patient appointments, specialist referrals and caregiver consents.'}
-      />
-
-      {notice && <NotificationBanner variant={notice.variant} onDismiss={() => setNotice(null)}>{notice.text}</NotificationBanner>}
-
-      <div className="grid gap-4 md:grid-cols-4">
-        <StatCard label="Doctor Queue" value={appointments.length} />
-        {isAdmin ? <StatCard label="Clinicians" value={doctors.length} /> : null}
-        <StatCard label="Active Referrals" value={referrals.length} helper={`Consents: ${consents.length}`} />
-        {isAdmin ? <StatCard label="HealthGuard Incidents" value={incidents.length} helper={`Ambulances: ${ambulances.length}`} /> : null}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-[20px] font-bold leading-[26px] tracking-[-0.02em] text-on-surface">
+            Clinical operations
+          </h1>
+          <p className="mt-1 text-[12px] text-on-surface-variant">
+            {isAdmin
+              ? 'Coordinate appointment queues, clinician verification, referrals, consented records, and emergency dispatch.'
+              : 'Inspect active appointment queues, specialist referrals, caregiver consents, and consented patient records.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 self-start sm:self-center">
+          {!canManage ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-container px-3 py-1 text-[12px] font-medium text-on-surface-container">
+              <VisibilityIcon size={15} />
+              <span>View-only role</span>
+            </span>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            leftIcon={<RefreshIcon size={15} />}
+            onClick={() => void loadAll()}
+          >
+            Refresh
+          </Button>
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ['appointments', 'Appointments Queue'],
-            ['doctors', 'Doctor Verification'],
-            ['referrals-consents', 'Referrals & Consents'],
-            ['shared-records', 'Consented Patient Records'],
-            ['healthguard', 'HealthGuard Dispatch'],
-          ] as Array<[HealthOpsTab, string]>
-        ).filter(([id]) => isAdmin || (id !== 'doctors' && id !== 'healthguard')).map(([id, label]) => (
-          <Button key={id} variant={tab === id ? 'primary' : 'outline'} size="sm" onClick={() => setTab(id)}>{label}</Button>
-        ))}
+      {notice ? (
+        <FeedbackBanner variant={notice.variant} message={notice.text} onDismiss={() => setNotice(null)} />
+      ) : null}
+
+      <section className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isAdmin ? 'xl:grid-cols-4' : ''}`}>
+        <KpiCard label="Doctor queue" value={appointments.length} helper="Scheduled resident consultations" />
+        {isAdmin ? (
+          <KpiCard
+            label="Clinicians"
+            value={doctors.length}
+            icon={
+              <span className="rounded bg-surface-container px-2 py-0.5 text-[11px] font-semibold text-on-surface-container">
+                Admin
+              </span>
+            }
+            helper={`${doctors.filter((d) => !Boolean(d.verified)).length} pending verification`}
+          />
+        ) : null}
+        <KpiCard
+          label="Referrals & consents"
+          value={referrals.length + consents.length}
+          helper={`${referrals.length} referrals · ${consents.length} consents`}
+        />
+        {isAdmin ? (
+          <KpiCard
+            label="HealthGuard"
+            value={incidents.length}
+            valueClassName={incidents.length > 0 ? 'text-error' : 'text-on-surface'}
+            icon={
+              <span className="rounded bg-surface-container px-2 py-0.5 text-[11px] font-semibold text-on-surface-container">
+                Admin
+              </span>
+            }
+            helper={`${ambulances.length} ambulance dispatches`}
+          />
+        ) : null}
+      </section>
+
+      <div className="overflow-x-auto border-b border-outline-variant">
+        <div role="tablist" aria-label="Clinical operations workflows" className="flex min-w-max items-center gap-1">
+          {tabs.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-[12px] transition-colors ${
+                  active
+                    ? 'border-[var(--primary)] font-semibold text-[var(--primary)]'
+                    : 'border-transparent font-medium text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span>{item.label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    item.danger
+                      ? 'bg-error-container text-on-error-container'
+                      : active
+                        ? 'bg-primary-container text-on-primary-container'
+                        : 'bg-surface-container text-on-surface-container'
+                  }`}
+                >
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {loading ? <div className="grid min-h-40 place-items-center"><Spinner label="Loading clinical operations" /></div> : null}
-
-      {!loading && tab === 'appointments' && (
-        <div className="grid gap-3 md:grid-cols-2">
-          {appointments.length === 0 ? <EmptyState title="No doctor queue items" description="Scheduled resident consultations appear here." /> : appointments.map((apt, idx) => (
-            <Card key={String(apt.uuid ?? apt.id ?? idx)}><CardContent className="flex items-center justify-between p-4 text-sm">
-              <div><p className="font-semibold">{textOf(apt, 'patientName', 'residentName')}</p><p className="text-xs text-slate-500">{textOf(apt, 'scheduledAt', 'slot')} · {textOf(apt, 'status')}</p></div>
-              {apt.uuid ? (
-                <Button size="sm" disabled={busy} onClick={() => void runAction('Appointment marked completed.', () => ext.updateDoctorAppointmentStatus(String(apt.uuid), { status: 'COMPLETED' }))}>Complete</Button>
-              ) : null}
-            </CardContent></Card>
-          ))}
+      {loading ? (
+        <div className="space-y-3 rounded-md border border-outline-variant bg-surface p-6">
+          <div className="h-9 animate-pulse rounded bg-surface-subtle" />
+          <div className="h-12 animate-pulse rounded bg-surface-subtle" />
+          <div className="h-12 animate-pulse rounded bg-surface-subtle" />
         </div>
-      )}
+      ) : null}
 
-      {!loading && tab === 'doctors' && (
-        <div className="grid gap-3 md:grid-cols-2">
-          {doctors.length === 0 ? <EmptyState title="No doctors in directory" description="Registered physicians awaiting credential checks appear here." /> : doctors.map((doc, idx) => (
-            <Card key={String(doc.id ?? idx)}><CardContent className="flex items-center justify-between p-4 text-sm">
-              <div><p className="font-semibold">{textOf(doc, 'name', 'fullName')}</p><p className="text-xs text-slate-500">{textOf(doc, 'specialization')} · Verified: {String(doc.verified ?? false)}</p></div>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void runAction('Doctor verification updated.', () => ext.verifyAdminDoctor(String(doc.id ?? idx), !Boolean(doc.verified)))}>
-                {doc.verified ? 'Revoke' : 'Verify'}
-              </Button>
-            </CardContent></Card>
-          ))}
-        </div>
-      )}
+      {!loading && tab === 'appointments' ? (
+        appointments.length === 0 ? (
+          <EmptyPanel title="No doctor queue items" description="Scheduled resident consultations appear here." />
+        ) : (
+          <div className="overflow-hidden rounded-md border border-outline-variant bg-surface">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px] border-collapse text-left">
+                <thead className="border-b border-outline-variant bg-surface-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Patient / resident
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Scheduled time
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                      Status
+                    </th>
+                    {canManage ? (
+                      <th scope="col" className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                        Action
+                      </th>
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {appointments.map((apt, idx) => {
+                    const statusText = textOf(apt, 'status');
+                    return (
+                      <tr key={String(apt.uuid ?? apt.id ?? idx)} className="hover:bg-surface-subtle">
+                        <td className="px-4 py-3 text-[12px] font-medium text-on-surface">
+                          {textOf(apt, 'patientName', 'residentName')}
+                        </td>
+                        <td className="px-4 py-3 text-[12px] text-on-surface-variant tabular-nums">
+                          {textOf(apt, 'scheduledAt', 'slot')}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge tone={statusToneOf(statusText)}>{statusText}</StatusBadge>
+                        </td>
+                        {canManage ? (
+                          <td className="px-4 py-3 text-right">
+                            {apt.uuid ? (
+                              <Button
+                                size="sm"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runAction('Appointment marked completed.', () =>
+                                    ext.updateDoctorAppointmentStatus(String(apt.uuid), { status: 'COMPLETED' }),
+                                  )
+                                }
+                              >
+                                Complete
+                              </Button>
+                            ) : (
+                              <span className="text-[12px] text-on-surface-variant">—</span>
+                            )}
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      ) : null}
 
-      {!loading && tab === 'referrals-consents' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>Specialist Referrals</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {referrals.length === 0 ? <EmptyState title="No referrals" description="Cross-clinic referrals appear here." /> : referrals.map((ref, idx) => (
-                <div key={String(ref.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                  <div><p className="font-semibold">{textOf(ref, 'patientName', 'specialty')}</p><p className="text-xs text-slate-500">{textOf(ref, 'status')}</p></div>
-                  {canManage ? <div className="flex gap-2">
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id ?? idx)))}>Accept</Button>
-                    <Button size="sm" disabled={busy} onClick={() => void runAction('Referral completed.', () => ext.completeHealthcareReferral(String(ref.id ?? idx)))}>Complete</Button>
-                  </div> : null}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Caregiver Access Consents</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {consents.length === 0 ? <EmptyState title="No caregiver consents" description="Family health delegation permissions appear here." /> : consents.map((c, idx) => (
-                <div key={String(c.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                  <span>{textOf(c, 'caregiverName', 'patientName')}</span>
-                  <Badge variant="success">{textOf(c, 'status', 'scope')}</Badge>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {!loading && tab === 'shared-records' && (
-        <Card>
-          <CardHeader><CardTitle>Resident-Consented Shared Records ({sharedRecords.length})</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {sharedRecords.length === 0 ? (
-              <EmptyState title="No consented patient records" description="Records appear here only when a resident grants explicit sharing consent to your account." />
-            ) : (
-              sharedRecords.map((sr) => (
-                <div key={sr.grantUuid} className="space-y-2 rounded-lg border p-3 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">{sr.patientName}</span>
-                    <Badge variant="success">Scopes: {sr.grantedScopes.join(', ')}</Badge>
+      {!loading && tab === 'doctors' && isAdmin ? (
+        doctors.length === 0 ? (
+          <EmptyPanel
+            title="No doctors in directory"
+            description="Registered physicians awaiting credential checks appear here."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {doctors.map((doc, idx) => {
+              const verified = Boolean(doc.verified);
+              return (
+                <article
+                  key={String(doc.id ?? idx)}
+                  className="flex flex-col justify-between gap-4 rounded-md border border-outline-variant bg-surface p-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-[14px] font-bold text-on-surface">{textOf(doc, 'name', 'fullName')}</h3>
+                      <p className="text-[12px] text-on-surface-variant">{textOf(doc, 'specialization')}</p>
+                    </div>
+                    <StatusBadge tone={verified ? 'success' : 'warning'}>
+                      {verified ? 'Verified' : 'Unverified'}
+                    </StatusBadge>
                   </div>
-                  <p className="text-xs text-slate-500">Purpose: {sr.purpose}{sr.validUntil ? ` · Valid until ${sr.validUntil.slice(0, 10)}` : ''}</p>
-                  {sr.biomarkers.length > 0 && (
-                    <div className="text-xs text-slate-700">
-                      Biomarkers: {sr.biomarkers.map((b) => `${b.biomarkerName}: ${b.numericValue} ${b.unit} (${b.observedDate})`).join(' · ')}
+                  <div className="flex justify-end gap-2 border-t border-outline-variant pt-3">
+                    <Button
+                      size="sm"
+                      variant={verified ? 'danger' : 'primary'}
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction('Doctor verification updated.', () =>
+                          ext.verifyAdminDoctor(String(doc.id ?? idx), !verified),
+                        )
+                      }
+                    >
+                      {verified ? 'Revoke' : 'Verify'}
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : null}
+
+      {!loading && tab === 'referrals-consents' ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+            <h2 className="text-[14px] font-bold text-on-surface">Specialist referrals</h2>
+            {referrals.length === 0 ? (
+              <EmptyPanel title="No referrals" description="Cross-clinic referrals appear here." />
+            ) : (
+              <div className="divide-y divide-outline-variant">
+                {referrals.map((ref, idx) => (
+                  <div key={String(ref.id ?? idx)} className="flex items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="text-[12px] font-semibold text-on-surface">
+                        {textOf(ref, 'patientName', 'specialty')}
+                      </p>
+                      <p className="text-[12px] text-on-surface-variant">{textOf(ref, 'status')}</p>
                     </div>
-                  )}
-                  {sr.medicalRecords.length > 0 && (
-                    <div className="text-xs text-slate-700">
-                      Records: {sr.medicalRecords.map((r) => `${r.title} (${r.recordDate})`).join(', ')}
-                    </div>
-                  )}
-                </div>
-              ))
+                    {canManage ? (
+                      <div className="flex shrink-0 gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id ?? idx)))
+                          }
+                        >
+                          Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction('Referral completed.', () =>
+                              ext.completeHealthcareReferral(String(ref.id ?? idx)),
+                            )
+                          }
+                        >
+                          Complete
+                        </Button>
+                      </div>
+                    ) : (
+                      <StatusBadge tone={statusToneOf(textOf(ref, 'status'))}>{textOf(ref, 'status')}</StatusBadge>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
-          </CardContent>
-        </Card>
-      )}
+          </section>
 
-      {!loading && tab === 'healthguard' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>HealthGuard Emergency Incidents</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {incidents.length === 0 ? <EmptyState title="No active medical incidents" description="Resident panic/medical escalations appear here." /> : incidents.map((inc, idx) => (
-                <div key={String(inc.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                  <span>{textOf(inc, 'residentName', 'type')}</span>
-                  <Badge variant="danger">{textOf(inc, 'status')}</Badge>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Ambulance Dispatches</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {ambulances.length === 0 ? <EmptyState title="No ambulance requests" description="Active emergency ambulance dispatches appear here." /> : ambulances.map((a, idx) => (
-                <div key={String(a.id ?? idx)} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                  <span>{textOf(a, 'pickupLocation', 'patientName')}</span>
-                  <Badge>{textOf(a, 'status')}</Badge>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+            <h2 className="text-[14px] font-bold text-on-surface">Caregiver access consents</h2>
+            {consents.length === 0 ? (
+              <EmptyPanel
+                title="No caregiver consents"
+                description="Family health delegation permissions appear here."
+              />
+            ) : (
+              <div className="divide-y divide-outline-variant">
+                {consents.map((c, idx) => (
+                  <div key={String(c.id ?? idx)} className="flex items-center justify-between gap-3 py-3">
+                    <span className="text-[12px] font-medium text-on-surface">
+                      {textOf(c, 'caregiverName', 'patientName')}
+                    </span>
+                    <StatusBadge tone="success">{textOf(c, 'status', 'scope')}</StatusBadge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
-      )}
+      ) : null}
+
+      {!loading && tab === 'shared-records' ? (
+        sharedRecords.length === 0 ? (
+          <EmptyPanel
+            title="No consented patient records"
+            description="Records appear here only when a resident grants explicit sharing consent to your account."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {sharedRecords.map((sr) => (
+              <article
+                key={sr.grantUuid}
+                className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-[14px] font-bold text-on-surface">{sr.patientName}</h3>
+                    <p className="text-[12px] text-on-surface-variant">Purpose: {sr.purpose}</p>
+                  </div>
+                  <StatusBadge tone="info">Scopes: {sr.grantedScopes.join(', ')}</StatusBadge>
+                </div>
+                {sr.validUntil ? (
+                  <dl className="grid grid-cols-1 gap-2 border-t border-outline-variant pt-2.5 text-[12px]">
+                    <div>
+                      <dt className="text-on-surface-variant">Valid until</dt>
+                      <dd className="font-medium text-on-surface tabular-nums">{sr.validUntil.slice(0, 10)}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+                {sr.biomarkers.length > 0 ? (
+                  <div className="rounded border border-outline-variant bg-surface-subtle p-3 text-[12px] text-on-surface">
+                    Biomarkers:{' '}
+                    {sr.biomarkers
+                      .map((b) => `${b.biomarkerName}: ${b.numericValue} ${b.unit} (${b.observedDate})`)
+                      .join(' · ')}
+                  </div>
+                ) : null}
+                {sr.medicalRecords.length > 0 ? (
+                  <div className="rounded border border-outline-variant bg-surface-subtle p-3 text-[12px] text-on-surface">
+                    Records: {sr.medicalRecords.map((r) => `${r.title} (${r.recordDate})`).join(', ')}
+                  </div>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        )
+      ) : null}
+
+      {!loading && tab === 'healthguard' && isAdmin ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-bold text-on-surface">HealthGuard Emergency Incidents</h2>
+              {incidents.length > 0 ? <StatusBadge tone="error">{incidents.length} active</StatusBadge> : null}
+            </div>
+            {incidents.length === 0 ? (
+              <EmptyPanel
+                title="No active medical incidents"
+                description="Resident panic and medical escalations appear here."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {incidents.map((inc, idx) => (
+                  <div
+                    key={String(inc.id ?? idx)}
+                    className="flex items-center justify-between gap-3 rounded border border-outline-variant bg-error-container/40 p-3.5 text-[12px]"
+                  >
+                    <span className="font-medium text-on-surface">{textOf(inc, 'residentName', 'type')}</span>
+                    <StatusBadge tone="error">{textOf(inc, 'status')}</StatusBadge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+            <h2 className="text-[14px] font-bold text-on-surface">Ambulance Dispatches</h2>
+            {ambulances.length === 0 ? (
+              <EmptyPanel
+                title="No ambulance requests"
+                description="Active emergency ambulance dispatches appear here."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {ambulances.map((a, idx) => (
+                  <div
+                    key={String(a.id ?? idx)}
+                    className="flex items-center justify-between gap-3 rounded border border-outline-variant bg-surface-subtle p-3.5 text-[12px]"
+                  >
+                    <span className="font-medium text-on-surface">{textOf(a, 'pickupLocation', 'patientName')}</span>
+                    <StatusBadge tone="info">{textOf(a, 'status')}</StatusBadge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }
