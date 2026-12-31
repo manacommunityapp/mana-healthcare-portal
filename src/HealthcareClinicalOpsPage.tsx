@@ -26,6 +26,25 @@ function statusToneOf(raw: string): 'success' | 'warning' | 'error' | 'info' | '
   return 'info';
 }
 
+type AppointmentStep = { status: string; label: string; done: string; variant: 'primary' | 'outline' };
+
+/** What a doctor may do next: a request is confirmed first, and only a confirmed visit can be completed. */
+function nextAppointmentSteps(status: string): AppointmentStep[] {
+  const decline: AppointmentStep = { status: 'CANCELLED', label: 'Cancel visit', done: 'Appointment cancelled.', variant: 'outline' };
+  switch (status.toUpperCase()) {
+    case 'REQUESTED':
+      return [{ status: 'CONFIRMED', label: 'Confirm', done: 'Appointment confirmed.', variant: 'primary' }, { ...decline, label: 'Decline', done: 'Appointment declined.' }];
+    case 'CONFIRMED':
+      return [
+        { status: 'COMPLETED', label: 'Complete', done: 'Appointment marked completed.', variant: 'primary' },
+        { status: 'NO_SHOW', label: 'No show', done: 'Appointment marked as no show.', variant: 'outline' },
+        decline,
+      ];
+    default:
+      return [];
+  }
+}
+
 export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canManage: boolean; isAdmin: boolean }) {
   const [tab, setTab] = useState<HealthOpsTab>('appointments');
   const [loading, setLoading] = useState(true);
@@ -239,30 +258,36 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
                   {appointments.map((apt, idx) => {
                     const statusText = textOf(apt, 'status');
                     return (
-                      <tr key={String(apt.uuid ?? apt.id ?? idx)} className="hover:bg-surface-subtle">
+                      <tr key={String(apt.appointmentUuid ?? idx)} className="hover:bg-surface-subtle">
                         <td className="px-4 py-3 text-[12px] font-medium text-on-surface">
                           {textOf(apt, 'patientName', 'residentName')}
                         </td>
                         <td className="px-4 py-3 text-[12px] text-on-surface-variant tabular-nums">
-                          {textOf(apt, 'scheduledAt', 'slot')}
+                          {`${textOf(apt, 'slotDate')} ${String(apt.slotStartTime ?? '').slice(0, 5)}`.trim()}
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge tone={statusToneOf(statusText)}>{statusText}</StatusBadge>
                         </td>
                         {canManage ? (
                           <td className="px-4 py-3 text-right">
-                            {apt.uuid ? (
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runAction('Appointment marked completed.', () =>
-                                    ext.updateDoctorAppointmentStatus(String(apt.uuid), { status: 'COMPLETED' }),
-                                  )
-                                }
-                              >
-                                Complete
-                              </Button>
+                            {apt.appointmentUuid && nextAppointmentSteps(statusText).length > 0 ? (
+                              <div className="flex justify-end gap-2">
+                                {nextAppointmentSteps(statusText).map((step) => (
+                                  <Button
+                                    key={step.status}
+                                    size="sm"
+                                    variant={step.variant}
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void runAction(step.done, () =>
+                                        ext.updateDoctorAppointmentStatus(String(apt.appointmentUuid), { status: step.status }),
+                                      )
+                                    }
+                                  >
+                                    {step.label}
+                                  </Button>
+                                ))}
+                              </div>
                             ) : (
                               <span className="text-[12px] text-on-surface-variant">—</span>
                             )}
@@ -296,7 +321,7 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="text-[14px] font-bold text-on-surface">{textOf(doc, 'name', 'fullName')}</h3>
-                      <p className="text-[12px] text-on-surface-variant">{textOf(doc, 'specialization')}</p>
+                      <p className="text-[12px] text-on-surface-variant">{textOf(doc, 'specialty')}</p>
                     </div>
                     <StatusBadge tone={verified ? 'success' : 'warning'}>
                       {verified ? 'Verified' : 'Unverified'}
