@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button } from '@manacommunityapp/ui-kit';
+import { Button, NodControlPanel } from '@manacommunityapp/ui-kit';
 import {
   createAutomationApi,
   createHealthcareApi,
+  createNodApi,
+  NOD_PORTAL_PROFILES,
   type HealthcareDiagnosticsSla,
   type HealthcareDoctorUtilization,
   type HealthcareReferral,
@@ -14,6 +16,8 @@ import { localDate } from './lib/dates';
 
 const healthcare = createHealthcareApi(api);
 const automationApi = createAutomationApi();
+const nodApi = createNodApi({ portal: 'healthcare' });
+const nodProfile = NOD_PORTAL_PROFILES.healthcare;
 
 function diagnosticStatus(record: HealthcareDiagnosticsSla) {
   if (record.reportDeliveredAt) return { tone: 'success' as const, label: 'Delivered' };
@@ -444,6 +448,15 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
           Referral details are available only through the backend office policy and active community context.
         </p>
       </section>
+
+      <NodControlPanel
+        client={nodApi}
+        appId={nodProfile.id}
+        portalName={nodProfile.name}
+        skillName={nodProfile.skill}
+        defaultWorkflow={nodProfile.defaultWorkflows[0]}
+        guardrails={nodProfile.guardrails}
+      />
     </div>
   );
 }
