@@ -22,6 +22,8 @@ import {
 import { EmptyPanel, KpiCard, StatusBadge, type StatusTone } from './components/PortalPrimitives';
 import { api } from './lib/api';
 import { localDate } from './lib/dates';
+import { findLoadProblems, NO_PROBLEMS, type LoadProblems } from './lib/loadProblems';
+import { LoadProblemsBanner } from './lib/LoadProblemsBanner';
 
 const healthcare = createHealthcareApi(api);
 const ext = createPortalModulesApi(api);
@@ -118,6 +120,7 @@ export default function OverviewPage({
   const [followups, setFollowups] = useState<PendingFollowup[]>([]);
   const [appointments, setAppointments] = useState<PortalRecord[]>([]);
   const [consents, setConsents] = useState<PortalRecord[]>([]);
+  const [problems, setProblems] = useState<LoadProblems>(NO_PROBLEMS);
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
@@ -131,6 +134,12 @@ export default function OverviewPage({
         ext.listDoctorAppointments(),
         ext.listCaregiverConsents(),
       ]);
+      setProblems(
+        findLoadProblems(
+          ['diagnostics SLA', 'referrals', 'no-shows', 'provider credentials', 'follow-ups', 'appointments', 'consents'],
+          results,
+        ),
+      );
       if (results[0].status === 'fulfilled') setDiagnostics(results[0].value);
       if (results[1].status === 'fulfilled') setReferrals(results[1].value);
       if (results[2].status === 'fulfilled') setNoShows(results[2].value);
@@ -222,6 +231,8 @@ export default function OverviewPage({
           </Button>
         </div>
       </div>
+
+      <LoadProblemsBanner problems={problems} onRetry={() => void loadSummary()} />
 
       <section aria-label="Operational queue totals" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard

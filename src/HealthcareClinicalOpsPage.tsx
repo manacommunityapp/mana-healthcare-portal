@@ -5,6 +5,8 @@ import { Button } from '@manacommunityapp/ui-kit';
 import { RefreshIcon, VisibilityIcon } from './components/Icons';
 import { EmptyPanel, FeedbackBanner, KpiCard, StatusBadge } from './components/PortalPrimitives';
 import { api } from './lib/api';
+import { findLoadProblems, NO_PROBLEMS, type LoadProblems } from './lib/loadProblems';
+import { LoadProblemsBanner } from './lib/LoadProblemsBanner';
 
 const ext = createPortalModulesApi(api);
 const hi = createHealthIntelligenceApi(api);
@@ -58,19 +60,27 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
   const [incidents, setIncidents] = useState<PortalRecord[]>([]);
   const [ambulances, setAmbulances] = useState<PortalRecord[]>([]);
   const [sharedRecords, setSharedRecords] = useState<SharedPatientRecords[]>([]);
+  const [problems, setProblems] = useState<LoadProblems>(NO_PROBLEMS);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const res = await Promise.allSettled([
         ext.listDoctorAppointments(),
-        isAdmin ? ext.listAdminDoctors() : [],
+        isAdmin ? ext.listAdminDoctors() : Promise.resolve([] as PortalRecord[]),
         ext.listHealthcareReferrals(),
         ext.listCaregiverConsents(),
-        isAdmin ? ext.listHealthGuardAdminIncidents() : [],
-        isAdmin ? ext.listHealthGuardAmbulances() : [],
+        isAdmin ? ext.listHealthGuardAdminIncidents() : Promise.resolve([] as PortalRecord[]),
+        isAdmin ? ext.listHealthGuardAmbulances() : Promise.resolve([] as PortalRecord[]),
         hi.listSharedWithMe(),
       ]);
+      const names = ['appointments', 'referrals', 'consents', 'shared records'];
+      const tracked: PromiseSettledResult<unknown>[] = [res[0], res[2], res[3], res[6]];
+      if (isAdmin) {
+        names.push('clinicians', 'incidents', 'ambulances');
+        tracked.push(res[1], res[4], res[5]);
+      }
+      setProblems(findLoadProblems(names, tracked));
       if (res[0].status === 'fulfilled') setAppointments(res[0].value);
       if (res[1].status === 'fulfilled') setDoctors(res[1].value);
       if (res[2].status === 'fulfilled') setReferrals(res[2].value);
@@ -151,6 +161,8 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
       {notice ? (
         <FeedbackBanner variant={notice.variant} message={notice.text} onDismiss={() => setNotice(null)} />
       ) : null}
+
+      <LoadProblemsBanner problems={problems} onRetry={() => void loadAll()} />
 
       <section className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isAdmin ? 'xl:grid-cols-4' : ''}`}>
         <KpiCard label="Doctor queue" value={appointments.length} helper="Scheduled resident consultations" />
