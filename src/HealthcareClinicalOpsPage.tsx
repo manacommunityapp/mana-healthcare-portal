@@ -61,6 +61,12 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
   const [ambulances, setAmbulances] = useState<PortalRecord[]>([]);
   const [sharedRecords, setSharedRecords] = useState<SharedPatientRecords[]>([]);
   const [problems, setProblems] = useState<LoadProblems>(NO_PROBLEMS);
+  const [sosModalOpen, setSosModalOpen] = useState(false);
+  const [sosForm, setSosForm] = useState({
+    description: '',
+    locationAddress: '',
+    severity: 'LEVEL_3_POSSIBLE_EMERGENCY',
+  });
   const [doctorModalOpen, setDoctorModalOpen] = useState(false);
   const [doctorForm, setDoctorForm] = useState({
     name: '',
@@ -506,55 +512,151 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
       ) : null}
 
       {!loading && tab === 'healthguard' && isAdmin ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-bold text-on-surface">HealthGuard Emergency Incidents</h2>
-              {incidents.length > 0 ? <StatusBadge tone="error">{incidents.length} active</StatusBadge> : null}
-            </div>
-            {incidents.length === 0 ? (
-              <EmptyPanel
-                title="No active medical incidents"
-                description="Resident panic and medical escalations appear here."
-              />
-            ) : (
-              <div className="space-y-2.5">
-                {incidents.map((inc, idx) => (
-                  <div
-                    key={String(inc.id ?? idx)}
-                    className="flex items-center justify-between gap-3 rounded border border-outline-variant bg-error-container/40 p-3.5 text-[12px]"
-                  >
-                    <span className="font-medium text-on-surface">{textOf(inc, 'residentName', 'type')}</span>
-                    <StatusBadge tone="error">{textOf(inc, 'status')}</StatusBadge>
-                  </div>
-                ))}
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button size="sm" variant="danger" onClick={() => setSosModalOpen(true)}>
+              Log emergency SOS
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[14px] font-bold text-on-surface">HealthGuard Emergency Incidents</h2>
+                {incidents.length > 0 ? <StatusBadge tone="error">{incidents.length} active</StatusBadge> : null}
               </div>
-            )}
-          </section>
+              {incidents.length === 0 ? (
+                <EmptyPanel
+                  title="No active medical incidents"
+                  description="Resident panic and medical escalations appear here."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {incidents.map((inc, idx) => (
+                    <div
+                      key={String(inc.id ?? idx)}
+                      className="space-y-2 rounded border border-outline-variant bg-error-container/40 p-3.5 text-[12px]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="font-semibold text-on-surface">{textOf(inc, 'residentName', 'type', 'triggerType')}</span>
+                          {inc.residentFlat || inc.locationAddress ? (
+                            <p className="text-[11px] text-on-surface-variant">{textOf(inc, 'residentFlat', 'locationAddress')}</p>
+                          ) : null}
+                          {inc.description ? <p className="mt-1 text-on-surface-variant">{String(inc.description)}</p> : null}
+                        </div>
+                        <StatusBadge tone="error">{textOf(inc, 'status')}</StatusBadge>
+                      </div>
+                      {inc.id != null ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || inc.status === 'ACKNOWLEDGED'}
+                            onClick={() => void runAction('Incident acknowledged.', () => api.put(`/healthguard/incidents/${String(inc.id)}/acknowledge`, {}))}
+                          >
+                            Acknowledge
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || inc.status === 'ESCALATED'}
+                            onClick={() => void runAction('Incident escalated.', () => api.put(`/healthguard/incidents/${String(inc.id)}/escalate`, {}))}
+                          >
+                            Escalate
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={busy || inc.status === 'RESOLVED'}
+                            onClick={() => void runAction('Incident resolved.', () => api.put(`/healthguard/incidents/${String(inc.id)}/resolve`, { notes: 'Resolved from clinical ops dispatch' }))}
+                          >
+                            Resolve
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
-          <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
-            <h2 className="text-[14px] font-bold text-on-surface">Ambulance Dispatches</h2>
-            {ambulances.length === 0 ? (
-              <EmptyPanel
-                title="No ambulance requests"
-                description="Active emergency ambulance dispatches appear here."
-              />
-            ) : (
-              <div className="space-y-2.5">
-                {ambulances.map((a, idx) => (
-                  <div
-                    key={String(a.id ?? idx)}
-                    className="flex items-center justify-between gap-3 rounded border border-outline-variant bg-surface-subtle p-3.5 text-[12px]"
-                  >
-                    <span className="font-medium text-on-surface">{textOf(a, 'pickupLocation', 'patientName')}</span>
-                    <StatusBadge tone="info">{textOf(a, 'status')}</StatusBadge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+            <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface p-5">
+              <h2 className="text-[14px] font-bold text-on-surface">Ambulance Dispatches</h2>
+              {ambulances.length === 0 ? (
+                <EmptyPanel
+                  title="No ambulance requests"
+                  description="Active emergency ambulance dispatches appear here."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {ambulances.map((a, idx) => (
+                    <div
+                      key={String(a.id ?? idx)}
+                      className="space-y-2 rounded border border-outline-variant bg-surface-subtle p-3.5 text-[12px]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="font-semibold text-on-surface">{textOf(a, 'pickupAddress', 'pickupLocation', 'patientName')}</span>
+                          {a.patientName ? <p className="text-[11px] text-on-surface-variant">{String(a.patientName)}{a.patientPhone ? ` · ${String(a.patientPhone)}` : ''}</p> : null}
+                        </div>
+                        <StatusBadge tone="info">{textOf(a, 'status')}</StatusBadge>
+                      </div>
+                      {a.id != null ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button size="sm" variant="outline" disabled={busy || a.status === 'CONFIRMED'} onClick={() => void runAction('Ambulance confirmed.', () => api.put(`/healthguard/admin/ambulance/${String(a.id)}/status`, { status: 'CONFIRMED' }))}>Confirm</Button>
+                          <Button size="sm" variant="outline" disabled={busy || a.status === 'DISPATCHED'} onClick={() => void runAction('Ambulance dispatched.', () => api.put(`/healthguard/admin/ambulance/${String(a.id)}/status`, { status: 'DISPATCHED' }))}>Dispatch</Button>
+                          <Button size="sm" variant="outline" disabled={busy || a.status === 'ARRIVED'} onClick={() => void runAction('Ambulance marked arrived.', () => api.put(`/healthguard/admin/ambulance/${String(a.id)}/status`, { status: 'ARRIVED' }))}>Arrived</Button>
+                          <Button size="sm" disabled={busy || a.status === 'COMPLETED'} onClick={() => void runAction('Dispatch completed.', () => api.put(`/healthguard/admin/ambulance/${String(a.id)}/status`, { status: 'COMPLETED' }))}>Complete</Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       ) : null}
+
+      <Modal
+        open={sosModalOpen}
+        onClose={() => { if (!busy) setSosModalOpen(false); }}
+        title="Log HealthGuard SOS"
+        description="Trigger an emergency medical incident on HealthGuard dispatch."
+        size="md"
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!sosForm.description.trim()) return;
+            void runAction('SOS incident logged.', async () => {
+              await api.post('/healthguard/sos', {
+                description: sosForm.description.trim(),
+                locationAddress: sosForm.locationAddress.trim() || undefined,
+                severity: sosForm.severity,
+                triggerType: 'MANUAL_SOS',
+              });
+              setSosModalOpen(false);
+              setSosForm({ description: '', locationAddress: '', severity: 'LEVEL_3_POSSIBLE_EMERGENCY' });
+            });
+          }}
+        >
+          <label className="block space-y-1 text-xs font-medium">Severity
+            <select className="h-9 w-full rounded-md border border-outline-variant bg-surface px-2.5 text-sm" value={sosForm.severity} onChange={(e) => setSosForm((p) => ({ ...p, severity: e.target.value }))}>
+              <option value="LEVEL_1_NOTICE">Level 1 — Notice</option>
+              <option value="LEVEL_2_ATTENTION">Level 2 — Attention</option>
+              <option value="LEVEL_3_POSSIBLE_EMERGENCY">Level 3 — Possible emergency</option>
+              <option value="LEVEL_4_CONFIRMED">Level 4 — Confirmed emergency</option>
+            </select>
+          </label>
+          <label className="block space-y-1 text-xs font-medium">Location / Block &amp; Flat<Input value={sosForm.locationAddress} onChange={(e) => setSosForm((p) => ({ ...p, locationAddress: e.target.value }))} placeholder="Tower B, Lobby / Flat 402" /></label>
+          <label className="block space-y-1 text-xs font-medium">Description *<Input required value={sosForm.description} onChange={(e) => setSosForm((p) => ({ ...p, description: e.target.value }))} placeholder="Medical situation summary" /></label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setSosModalOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="danger" disabled={busy}>{busy ? 'Triggering…' : 'Trigger SOS'}</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={doctorModalOpen}
