@@ -331,10 +331,11 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
                     <Button
                       size="sm"
                       variant={verified ? 'danger' : 'primary'}
-                      disabled={busy}
+                      disabled={busy || doc.id == null}
                       onClick={() =>
+                        doc.id != null &&
                         void runAction('Doctor verification updated.', () =>
-                          ext.verifyAdminDoctor(String(doc.id ?? idx), !verified),
+                          ext.verifyAdminDoctor(String(doc.id), !verified),
                         )
                       }
                     >
@@ -369,19 +370,21 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={busy}
+                          disabled={busy || ref.id == null}
                           onClick={() =>
-                            void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id ?? idx)))
+                            ref.id != null &&
+                            void runAction('Referral accepted.', () => ext.acceptHealthcareReferral(String(ref.id)))
                           }
                         >
                           Accept
                         </Button>
                         <Button
                           size="sm"
-                          disabled={busy}
+                          disabled={busy || ref.id == null}
                           onClick={() =>
+                            ref.id != null &&
                             void runAction('Referral completed.', () =>
-                              ext.completeHealthcareReferral(String(ref.id ?? idx)),
+                              ext.completeHealthcareReferral(String(ref.id)),
                             )
                           }
                         >
