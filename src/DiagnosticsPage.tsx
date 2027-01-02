@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, NodControlPanel } from '@manacommunityapp/ui-kit';
+import { Button, Input, Modal, NodControlPanel } from '@manacommunityapp/ui-kit';
 import {
   createAutomationApi,
   createHealthcareApi,
@@ -35,9 +35,13 @@ function referralStatusTone(referral: HealthcareReferral) {
 
 export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
   const [today] = useState(() => localDate());
+  const [utilDate, setUtilDate] = useState(() => localDate());
   const [records, setRecords] = useState<HealthcareDiagnosticsSla[]>([]);
   const [utilization, setUtilization] = useState<HealthcareDoctorUtilization[]>([]);
   const [referrals, setReferrals] = useState<HealthcareReferral[]>([]);
+  const [referralDates, setReferralDates] = useState<Record<number, string>>({});
+  const [escalatingItem, setEscalatingItem] = useState<{ id: number; orderId: number } | null>(null);
+  const [escalateReason, setEscalateReason] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -50,7 +54,7 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
     try {
       const [diagnostics, slots, referralRows] = await Promise.all([
         healthcare.listDiagnostics(),
-        healthcare.getUtilizationForDate(today),
+        healthcare.getUtilizationForDate(utilDate),
         healthcare.listReferrals(),
       ]);
       setRecords(diagnostics);
@@ -61,24 +65,39 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [today]);
+  }, [utilDate]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  async function act(id: number, orderId: number, action: 'delivered' | 'escalate') {
+  async function markDelivered(id: number, orderId: number) {
     setBusyId(id);
     setError('');
     setFeedback('');
     try {
-      if (action === 'delivered') {
-        await healthcare.markDiagnosticDelivered(id);
-        setFeedback(`Order ORD-${orderId} marked delivered.`);
-      } else {
-        await healthcare.escalateDiagnostic(id, 'Escalated from healthcare workspace');
-        setFeedback(`Order ORD-${orderId} escalated.`);
-      }
+      await healthcare.markDiagnosticDelivered(id);
+      setFeedback(`Order ORD-${orderId} marked delivered.`);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The operation could not be updated.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function submitEscalate(event: React.FormEvent) {
+    event.preventDefault();
+    if (!escalatingItem) return;
+    const { id, orderId } = escalatingItem;
+    const reason = escalateReason.trim() || 'Escalated from healthcare workspace';
+    setEscalatingItem(null);
+    setBusyId(id);
+    setError('');
+    setFeedback('');
+    try {
+      await healthcare.escalateDiagnostic(id, reason);
+      setFeedback(`Order ORD-${orderId} escalated.`);
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The operation could not be updated.');
@@ -93,8 +112,9 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
     setFeedback('');
     try {
       if (action === 'book') {
-        await healthcare.markReferralAppointmentBooked(id, today);
-        setFeedback('Referral appointment booked for today.');
+        const chosenDate = referralDates[id] || today;
+        await healthcare.markReferralAppointmentBooked(id, chosenDate);
+        setFeedback(`Referral appointment booked for ${chosenDate}.`);
       } else {
         await healthcare.completeReferral(id);
         setFeedback('Referral marked complete.');
@@ -270,7 +290,7 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
                                 <Button
                                   size="sm"
                                   disabled={busyId === record.id}
-                                  onClick={() => void act(record.id, record.orderId, 'delivered')}
+                                  onClick={() => void markDelivered(record.id, record.orderId)}
                                 >
                                   Mark delivered
                                 </Button>
@@ -280,7 +300,10 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
                                   size="sm"
                                   variant="outline"
                                   disabled={busyId === record.id}
-                                  onClick={() => void act(record.id, record.orderId, 'escalate')}
+                                  onClick={() => {
+                                    setEscalateReason('');
+                                    setEscalatingItem({ id: record.id, orderId: record.orderId });
+                                  }}
                                 >
                                   Escalate
                                 </Button>
@@ -304,17 +327,27 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
       </section>
 
       <section className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[16px] font-bold tracking-[-0.01em] text-on-surface">Doctor utilization</h2>
-          <span className="text-[12px] text-on-surface-variant tabular-nums">{today}</span>
+          <label className="flex items-center gap-2 text-[12px] text-on-surface-variant">
+            Date
+            <Input
+              type="date"
+              className="h-8 w-40 text-xs"
+              value={utilDate}
+              onChange={(e) => {
+                if (e.target.value) setUtilDate(e.target.value);
+              }}
+            />
+          </label>
         </div>
 
         {loading ? (
           <SkeletonCards count={3} />
         ) : utilization.length === 0 ? (
           <EmptyPanel
-            title="No utilization records for today"
-            description={`No doctor slot utilization records have been recorded for ${today}.`}
+            title="No utilization records for selected date"
+            description={`No doctor slot utilization records have been recorded for ${utilDate}.`}
           />
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -410,16 +443,25 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
                       <td className="max-w-sm px-4 py-3 text-[12px] text-on-surface-variant">{referral.reason}</td>
                       <td className="px-4 py-3 text-right">
                         {canManage ? (
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-2">
                             {!referral.appointmentBooked && referral.status !== 'COMPLETED' ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={busyId === referral.id}
-                                onClick={() => void referralAction(referral.id, 'book')}
-                              >
-                                Book today
-                              </Button>
+                              <>
+                                <Input
+                                  aria-label={`Appointment date for referral #${referral.id}`}
+                                  type="date"
+                                  className="h-8 w-36 text-xs"
+                                  value={referralDates[referral.id] || today}
+                                  onChange={(e) => setReferralDates((prev) => ({ ...prev, [referral.id]: e.target.value }))}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === referral.id}
+                                  onClick={() => void referralAction(referral.id, 'book')}
+                                >
+                                  Book
+                                </Button>
+                              </>
                             ) : null}
                             {referral.status !== 'COMPLETED' ? (
                               <Button
@@ -457,6 +499,32 @@ export default function DiagnosticsPage({ canManage }: { canManage: boolean }) {
         defaultWorkflow={nodProfile.defaultWorkflows[0]}
         guardrails={nodProfile.guardrails}
       />
+
+      <Modal
+        open={Boolean(escalatingItem)}
+        onClose={() => { if (busyId === null) setEscalatingItem(null); }}
+        title={escalatingItem ? `Escalate diagnostic order ORD-${escalatingItem.orderId}` : 'Escalate diagnostic order'}
+        description="Provide clinical or SLA escalation notes for the diagnostic lab partner."
+        size="sm"
+      >
+        <form className="space-y-3" onSubmit={(e) => void submitEscalate(e)}>
+          <label className="block space-y-1 text-xs font-medium">
+            Escalation reason
+            <Input
+              autoFocus
+              required
+              maxLength={300}
+              placeholder="e.g. Report delayed beyond 24h SLA"
+              value={escalateReason}
+              onChange={(e) => setEscalateReason(e.target.value)}
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={busyId !== null} onClick={() => setEscalatingItem(null)}>Cancel</Button>
+            <Button type="submit" disabled={busyId !== null || !escalateReason.trim()}>Escalate order</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

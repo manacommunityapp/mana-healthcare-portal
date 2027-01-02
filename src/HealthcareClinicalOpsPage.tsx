@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createHealthIntelligenceApi, createPortalModulesApi, type PortalRecord } from '@manacommunityapp/api-sdk';
 import type { SharedPatientRecords } from '@manacommunityapp/types';
-import { Button } from '@manacommunityapp/ui-kit';
+import { Button, Input, Modal } from '@manacommunityapp/ui-kit';
 import { RefreshIcon, VisibilityIcon } from './components/Icons';
 import { EmptyPanel, FeedbackBanner, KpiCard, StatusBadge } from './components/PortalPrimitives';
 import { api } from './lib/api';
@@ -61,6 +61,19 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
   const [ambulances, setAmbulances] = useState<PortalRecord[]>([]);
   const [sharedRecords, setSharedRecords] = useState<SharedPatientRecords[]>([]);
   const [problems, setProblems] = useState<LoadProblems>(NO_PROBLEMS);
+  const [doctorModalOpen, setDoctorModalOpen] = useState(false);
+  const [doctorForm, setDoctorForm] = useState({
+    name: '',
+    phone: '',
+    specialty: '',
+    qualifications: '',
+    experienceYears: '',
+    registrationNumber: '',
+    medicalCouncil: '',
+    clinicName: '',
+    clinicAddress: '',
+    consultationFee: '500',
+  });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -316,49 +329,59 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
       ) : null}
 
       {!loading && tab === 'doctors' && isAdmin ? (
-        doctors.length === 0 ? (
-          <EmptyPanel
-            title="No doctors in directory"
-            description="Registered physicians awaiting credential checks appear here."
-          />
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {doctors.map((doc, idx) => {
-              const verified = Boolean(doc.verified);
-              return (
-                <article
-                  key={String(doc.id ?? idx)}
-                  className="flex flex-col justify-between gap-4 rounded-md border border-outline-variant bg-surface p-5"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-[14px] font-bold text-on-surface">{textOf(doc, 'name', 'fullName')}</h3>
-                      <p className="text-[12px] text-on-surface-variant">{textOf(doc, 'specialty')}</p>
-                    </div>
-                    <StatusBadge tone={verified ? 'success' : 'warning'}>
-                      {verified ? 'Verified' : 'Unverified'}
-                    </StatusBadge>
-                  </div>
-                  <div className="flex justify-end gap-2 border-t border-outline-variant pt-3">
-                    <Button
-                      size="sm"
-                      variant={verified ? 'danger' : 'primary'}
-                      disabled={busy || doc.id == null}
-                      onClick={() =>
-                        doc.id != null &&
-                        void runAction('Doctor verification updated.', () =>
-                          ext.verifyAdminDoctor(String(doc.id), !verified),
-                        )
-                      }
-                    >
-                      {verified ? 'Revoke' : 'Verify'}
-                    </Button>
-                  </div>
-                </article>
-              );
-            })}
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => setDoctorModalOpen(true)}>
+              Register clinician
+            </Button>
           </div>
-        )
+          {doctors.length === 0 ? (
+            <EmptyPanel
+              title="No doctors in directory"
+              description="Registered physicians awaiting credential checks appear here."
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {doctors.map((doc, idx) => {
+                const verified = Boolean(doc.verified);
+                return (
+                  <article
+                    key={String(doc.id ?? idx)}
+                    className="flex flex-col justify-between gap-4 rounded-md border border-outline-variant bg-surface p-5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-[14px] font-bold text-on-surface">{textOf(doc, 'name', 'fullName')}</h3>
+                        <p className="text-[12px] text-on-surface-variant">{textOf(doc, 'specialty')}</p>
+                        <p className="mt-1 font-mono text-[11px] text-on-surface-variant">
+                          Reg: {textOf(doc, 'registrationNumber')} · {textOf(doc, 'medicalCouncil')}
+                        </p>
+                      </div>
+                      <StatusBadge tone={verified ? 'success' : 'warning'}>
+                        {verified ? 'Verified' : 'Unverified'}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex justify-end gap-2 border-t border-outline-variant pt-3">
+                      <Button
+                        size="sm"
+                        variant={verified ? 'danger' : 'primary'}
+                        disabled={busy || doc.id == null}
+                        onClick={() =>
+                          doc.id != null &&
+                          void runAction('Doctor verification updated.', () =>
+                            ext.verifyAdminDoctor(String(doc.id), !verified),
+                          )
+                        }
+                      >
+                        {verified ? 'Revoke' : 'Verify'}
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : null}
 
       {!loading && tab === 'referrals-consents' ? (
@@ -532,6 +555,66 @@ export default function HealthcareClinicalOpsPage({ canManage, isAdmin }: { canM
           </section>
         </div>
       ) : null}
+
+      <Modal
+        open={doctorModalOpen}
+        onClose={() => { if (!busy) setDoctorModalOpen(false); }}
+        title="Register clinician"
+        description="Add a community doctor so admins can verify credentials and patients can book consultations."
+        size="md"
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!doctorForm.name.trim() || !doctorForm.phone.trim() || !doctorForm.specialty.trim() || !doctorForm.registrationNumber.trim() || !doctorForm.medicalCouncil.trim() || !doctorForm.clinicName.trim() || !doctorForm.clinicAddress.trim()) return;
+            void runAction('Clinician registered.', async () => {
+              await api.post('/health/admin/doctors', {
+                name: doctorForm.name.trim(),
+                phone: doctorForm.phone.trim(),
+                specialty: doctorForm.specialty.trim(),
+                qualifications: doctorForm.qualifications.trim() || undefined,
+                experienceYears: doctorForm.experienceYears ? Number(doctorForm.experienceYears) : undefined,
+                registrationNumber: doctorForm.registrationNumber.trim(),
+                medicalCouncil: doctorForm.medicalCouncil.trim(),
+                clinicName: doctorForm.clinicName.trim(),
+                clinicAddress: doctorForm.clinicAddress.trim(),
+                consultationFee: Number(doctorForm.consultationFee) || 0,
+              });
+              setDoctorModalOpen(false);
+              setDoctorForm({
+                name: '',
+                phone: '',
+                specialty: '',
+                qualifications: '',
+                experienceYears: '',
+                registrationNumber: '',
+                medicalCouncil: '',
+                clinicName: '',
+                clinicAddress: '',
+                consultationFee: '500',
+              });
+            });
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-xs font-medium">Full name *<Input required value={doctorForm.name} onChange={(e) => setDoctorForm((p) => ({ ...p, name: e.target.value }))} placeholder="Dr. Kavita Rao" /></label>
+            <label className="space-y-1 text-xs font-medium">Phone *<Input required pattern="\+?[0-9]{10,15}" value={doctorForm.phone} onChange={(e) => setDoctorForm((p) => ({ ...p, phone: e.target.value }))} placeholder="+919876543210" /></label>
+            <label className="space-y-1 text-xs font-medium">Specialty *<Input required value={doctorForm.specialty} onChange={(e) => setDoctorForm((p) => ({ ...p, specialty: e.target.value }))} placeholder="General Physician" /></label>
+            <label className="space-y-1 text-xs font-medium">Consultation fee (INR) *<Input required type="number" min="0" max="100000" value={doctorForm.consultationFee} onChange={(e) => setDoctorForm((p) => ({ ...p, consultationFee: e.target.value }))} /></label>
+            <label className="space-y-1 text-xs font-medium">Registration no. *<Input required value={doctorForm.registrationNumber} onChange={(e) => setDoctorForm((p) => ({ ...p, registrationNumber: e.target.value }))} placeholder="KMC-98412" /></label>
+            <label className="space-y-1 text-xs font-medium">Medical council *<Input required value={doctorForm.medicalCouncil} onChange={(e) => setDoctorForm((p) => ({ ...p, medicalCouncil: e.target.value }))} placeholder="Karnataka Medical Council" /></label>
+            <label className="space-y-1 text-xs font-medium">Clinic name *<Input required value={doctorForm.clinicName} onChange={(e) => setDoctorForm((p) => ({ ...p, clinicName: e.target.value }))} placeholder="Community Health Clinic" /></label>
+            <label className="space-y-1 text-xs font-medium">Clinic address *<Input required value={doctorForm.clinicAddress} onChange={(e) => setDoctorForm((p) => ({ ...p, clinicAddress: e.target.value }))} placeholder="Clubhouse Medical Wing" /></label>
+            <label className="space-y-1 text-xs font-medium">Qualifications<Input value={doctorForm.qualifications} onChange={(e) => setDoctorForm((p) => ({ ...p, qualifications: e.target.value }))} placeholder="MBBS, MD" /></label>
+            <label className="space-y-1 text-xs font-medium">Experience (years)<Input type="number" min="0" max="80" value={doctorForm.experienceYears} onChange={(e) => setDoctorForm((p) => ({ ...p, experienceYears: e.target.value }))} /></label>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setDoctorModalOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Register clinician'}</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
