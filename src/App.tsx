@@ -5,7 +5,11 @@ import {
   createAnalyticsHubApi,
   createAuthApi,
   createMyAccessApi,
+  createNodApi,
+  listPortalNodModules,
   ManaApiError,
+  NOD_PORTAL_PROFILES,
+  resolveNodModuleContext,
   type StoredUser,
 } from '@manacommunityapp/api-sdk';
 import {
@@ -14,11 +18,16 @@ import {
   Card,
   CardContent,
   MyAccessView,
+  NodModuleDrawerButton,
   PageHeader,
   PortalAnalyticsHubView,
   Spinner,
   UserProfileMenu,
 } from '@manacommunityapp/ui-kit';
+
+const nodApi = createNodApi({ portal: 'healthcare' });
+const nodProfile = NOD_PORTAL_PROFILES.healthcare;
+const nodModules = [...listPortalNodModules('healthcare')];
 import { api, onUnauthorized } from './lib/api';
 import { isHealthcareAdminRole, resolveHealthcareNav } from './lib/access';
 import { PortalShell, type PortalNavGroup } from './components/PortalShell';
@@ -153,6 +162,21 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
             onNavigate={(href) => setPath(href)}
             title="Healthcare Analytics"
             description="Clinical capacity, appointments, diagnostics SLA, and workspace insights."
+            filterModules={(list) => {
+              const preferred = list.filter((m) => ['health', 'my-work', 'my-activity'].includes(m.key));
+              return preferred.length > 0 ? preferred : list;
+            }}
+            resolveLink={(link) => {
+              if (!link) return null;
+              const p = link.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+              if (p === '/healthcare' || p === '/healthcare-ops' || p === '/insurance') return '/clinical-ops';
+              if (p === '/diagnostics' || p.startsWith('/diagnostics/')) return '/diagnostics';
+              if (p === '/no-shows') return '/no-shows';
+              if (p === '/credentials') return '/credentials';
+              if (p === '/followups') return '/followups';
+              if (p === '/workforce' || p === '/hrm' || p.startsWith('/staff')) return '/workforce';
+              return null;
+            }}
           />
         ) : activeItemId === 'workforce' ? (
           <WorkforcePage />
@@ -176,6 +200,17 @@ function Workspace({ user, onLogout, busy }: { user: StoredUser; onLogout(): voi
           />
         )}
       </PortalShell>
+      <NodModuleDrawerButton
+        variant="floating"
+        client={nodApi}
+        appId={nodProfile.id}
+        portalName={nodProfile.name}
+        skillName={nodProfile.skill}
+        activeModule={resolveNodModuleContext('healthcare', path)}
+        modules={nodModules}
+        reviewerName={user.fullName || user.email}
+        guardrails={nodProfile.guardrails}
+      />
     </PortalAccessProvider>
   );
 }
